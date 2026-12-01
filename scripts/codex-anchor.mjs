@@ -396,6 +396,12 @@ async function consumeResetCredit() {
     const txt = await r.text();
     let body = null;
     try { body = JSON.parse(txt); } catch { body = txt.slice(0, 200); }
+    // relay 用 HTTP 200 + code 表达业务结果。nothing_to_reset = 当前窗口没有消耗可重置，
+    // 这时卡没有被用掉（2026-12-01 实测：5h 0% 时返回这个，卡随后过期作废）。
+    // 必须当成「可重试的失败」，否则会被记成 ok 而不再重试。
+    const code = body && typeof body === "object" ? String(body.code || "") : "";
+    const retryable = code === "nothing_to_reset";
+    if (retryable) return { ok: false, retryable: true, status: r.status, body };
     return { ok: r.ok, status: r.status, body };
   } catch (e) { return { ok: false, error: e.message }; }
 }
@@ -425,6 +431,25 @@ async function maybeAutoConsume(st, snap, rcs) {
   }
   log(`auto-consume: redeeming card expiring in ${mins}m (5h ${p5}%, week ${pw}%)`);
   const res = await consumeResetCredit();
+  if (res.retryable) {
+    // 不写 autoConsumed：10 分钟后再试，直到窗口里出现消耗或卡到期
+    log(`auto-consume: nothing_to_reset, will retry (5h ${p5}%, week ${pw}%, expires ${fmtD(ec.exp)})`);
+    saveState(st);
+    // 只提示一次：这张卡现在兑不了，原因写清楚，免得到了期才问为什么
+    st.autoConsumeWarned = st.autoConsumeWarned || {};
+    if (!st.autoConsumeWarned[key] && !inQuietHours()) {
+      st.autoConsumeWarned[key] = now();
+      saveState(st);
+      try {
+        await sendPush({
+          header: { template: "yellow", title: { tag: "plain_text", content: "🎫 重置卡到期前兑不了" } },
+          elements: [{ tag: "markdown", content: `最近一张卡 **${fmtD(ec.exp)} 到期**，但**现在用不掉**：窗口里没有消耗可重置（5h ${p5}%｜周 ${pw}%）。\n\n重置卡的作用是把「已用额度」清零，没用掉额度时它无处可用。\n我会每 10 分钟重试一次，直到到期；期间只要产生消耗就会自动兑现。` }],
+        });
+        log("auto-consume: warned nothing_to_reset");
+      } catch (e) { log("auto-consume warn card failed:", e.message); }
+    }
+    return false;
+  }
   st.autoConsumed[key] = now();
   // 自己兑现会让数量下降，先同步 seenResetCredits，避免 usageEvents 再报一条「被使用」
   if (res.ok) st.seenResetCredits = Math.max(0, (st.seenResetCredits ?? (snap?.resetCredits ?? 1)) - 1);
@@ -612,14 +637,23 @@ async function flushUsage(st, fresh) {
   const alertItems = items.filter((it) => it.alert);
   const pushItems = items.filter((it) => !it.alert);
   const requeue = [];
-  if (pushItems.length) {
-    try { await sendPush(usageCard(pushItems)); log("usage notify sent:", pushItems.map((i) => i.title).join(" / ")); }
-    catch (e) { requeue.push(...pushItems); log("usage notify failed, requeued:", e.message); }
-  }
-  if (alertItems.length) {
-    try { await sendAlert(usageCard(alertItems)); log("usage alert sent:", alertItems.map((i) => i.title).join(" / ")); }
-    catch (e) { requeue.push(...alertItems); log("usage alert failed, requeued:", e.message); }
-  }
+  // 一张卡只讲一件事：多条变动拆成多张卡，不再合并成「额度变动（N 条）」。
+  // 卡片之间留间隔，避免飞书侧排序错乱或触发限流。
+  const sendEach = async (sendFn, list, label) => {
+    for (let i = 0; i < list.length; i++) {
+      const it = list[i];
+      try {
+        await sendFn(usageCard([it]));
+        log(`${label} sent:`, it.title);
+      } catch (e) {
+        requeue.push(it);
+        log(`${label} failed, requeued:`, it.title, e.message);
+      }
+      if (i < list.length - 1) await new Promise((r) => setTimeout(r, 1200));
+    }
+  };
+  if (pushItems.length) await sendEach(sendPush, pushItems, "usage notify");
+  if (alertItems.length) await sendEach(sendAlert, alertItems, "usage alert");
   if (requeue.length) st.pendingUsage = requeue;
 }
 
