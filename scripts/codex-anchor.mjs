@@ -56,6 +56,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const fmtT = (ts) => new Date(ts).toLocaleString("zh-CN", { timeZone: BEIJING, hour12: false, hour: "2-digit", minute: "2-digit" });
 const fmtDT = (ts) => new Date(ts).toLocaleString("zh-CN", { timeZone: BEIJING, hour12: false, month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
 const fmtD = (ts) => new Date(ts).toLocaleDateString("zh-CN", { timeZone: BEIJING, month: "2-digit", day: "2-digit" });
+const fmtDSec = (ts) => new Date(ts).toLocaleString("zh-CN", { timeZone: BEIJING, hour12: false, month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" });
 const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 // ---------- state ----------
@@ -297,7 +298,7 @@ function buildStatusCard(rl, snapTs, st, anchored, resetCredits = null, resetCar
         .map((c, i) => {
           const d = (c.exp - now()) / 864e5;
           const left = d >= 1 ? `还剩 ${Math.ceil(d)} 天` : d > 0 ? "不足 1 天" : "已过期";
-          return `• ${fmtD(c.exp)} 到期（${left}）`;
+          return `• ${fmtDSec(c.exp)} 到期（${left}）`;
         })
         .join("\n");
     }
@@ -443,7 +444,7 @@ async function maybeAutoConsume(st, snap, rcs) {
       try {
         await sendPush({
           header: { template: "yellow", title: { tag: "plain_text", content: "🎫 重置卡到期前兑不了" } },
-          elements: [{ tag: "markdown", content: `最近一张卡 **${fmtD(ec.exp)} 到期**，但**现在用不掉**：窗口里没有消耗可重置（5h ${p5}%｜周 ${pw}%）。\n\n重置卡的作用是把「已用额度」清零，没用掉额度时它无处可用。\n我会每 10 分钟重试一次，直到到期；期间只要产生消耗就会自动兑现。` }],
+          elements: [{ tag: "markdown", content: `最近一张卡 **${fmtDSec(ec.exp)} 到期**，但**现在用不掉**：窗口里没有消耗可重置（5h ${p5}%｜周 ${pw}%）。\n\n重置卡的作用是把「已用额度」清零，没用掉额度时它无处可用。\n我会每 10 分钟重试一次，直到到期；期间只要产生消耗就会自动兑现。` }],
         });
         log("auto-consume: warned nothing_to_reset");
       } catch (e) { log("auto-consume warn card failed:", e.message); }
@@ -478,50 +479,61 @@ function usageEvents(st, snap, rcs = null) {
   const out = [];
   const rc = snap.resetCredits;
   // 有明细就按 expires_at 区分「被用掉」和「过期作废」；没有明细退回旧行为（按数量差）
-  const exps = rcs && Array.isArray(rcs.credits)
-    ? rcs.credits.map((c) => Date.parse(c && c.expires_at)).filter(Number.isFinite)
+  const exps = rcs && Array.isArray(rcs.credits) ? rcs.credits.map((c) => Date.parse(c && c.expires_at)).filter(Number.isFinite) : null;
+  // 记下每张卡的完整信息（发放 + 到期），才能报出「是哪一张」（2026-12-02 用户要求）
+  const cur = rcs && Array.isArray(rcs.credits)
+    ? rcs.credits.map((c) => ({ exp: Date.parse(c && c.expires_at), granted: Date.parse(c && c.granted_at) })).filter((c) => Number.isFinite(c.exp))
     : null;
+  const fmtCard = (c) => `• 发 ${c.granted ? fmtDSec(c.granted) : "未知"} → 到 ${fmtDSec(c.exp)}`;
+  const prevInfo = Array.isArray(st.creditCards) ? st.creditCards : null;
   if (rc != null) {
     if (st.seenResetCredits == null) st.seenResetCredits = rc;
     else if (rc < st.seenResetCredits) {
       let usedN = st.seenResetCredits - rc;
       let expiredN = 0;
       let known = false;
+      // 用上一轮存的「卡片完整信息」认出具体是哪一张消失（2026-12-02 用户要求）
+      let goneCards = [];
       if (exps && Array.isArray(st.creditExps)) {
-        const gone = st.creditExps.filter((e) => !exps.includes(e));
-        if (gone.length) {
-          expiredN = gone.filter((e) => e <= now()).length;
-          usedN = gone.length - expiredN;
+        const goneExps = st.creditExps.filter((e) => !exps.includes(e));
+        const prevList = prevInfo || goneExps.map((e) => ({ exp: e, granted: null }));
+        goneCards = prevList.filter((c) => goneExps.includes(c.exp));
+        if (goneExps.length) {
+          expiredN = goneExps.filter((e) => e <= now()).length;
+          usedN = goneExps.length - expiredN;
           known = true;
         }
       }
       if (!known) usedN = st.seenResetCredits - rc;
       if (usedN > 0) {
+        const usedCards = goneCards.filter((c) => c.exp > now());
+        const list = usedCards.length ? "\n" + usedCards.map(fmtCard).join("\n") : "";
         out.push({
           title: "🔄 Codex 重置卡被使用",
-          body: `重置卡被使用 **${usedN}** 张｜剩余 **${CARD_SYM} ${rc}** 张\n5h 窗口已用 ${snap.rl.primary?.used_percent ?? "?"}%｜周窗口已用 ${snap.rl.secondary?.used_percent ?? "?"}%`,
+          body: `重置卡被使用 **${usedN}** 张｜剩余 **${CARD_SYM} ${rc}** 张${list}` + "\n5h 窗口已用 " + (snap.rl.primary?.used_percent ?? "?") + "%｜周窗口已用 " + (snap.rl.secondary?.used_percent ?? "?") + "%",
         });
       }
       if (expiredN > 0) {
+        const expiredCards = goneCards.filter((c) => c.exp <= now());
+        const list = expiredCards.length ? "\n" + expiredCards.map(fmtCard).join("\n") : "";
         out.push({
           title: "🎫 Codex 重置卡已过期",
-          body: `**${expiredN}** 张重置卡到期未使用，已作废｜当前剩 **${CARD_SYM} ${rc}** 张\n（到期前 1 小时会自动兑现，出现这条说明自动兑现没赶上或没满足条件）`,
+          body: `**${expiredN}** 张重置卡到期未使用，已作废｜当前剩 **${CARD_SYM} ${rc}** 张${list}` + "\n（到期前 1 小时会自动兑现，出现这条说明自动兑现没赶上或没满足条件）",
         });
       }
       st.seenResetCredits = rc;
     } else if (rc > st.seenResetCredits) {
       // 新增/补发重置卡：推送一条（2026-11-13 用户要求，原先静默同步）
       const added = rc - st.seenResetCredits;
-      const addedList = (exps || [])
-        .map((e) => Number(e))
-        .filter(Number.isFinite)
-        .filter((e) => !(st.creditExps || []).includes(e) || !(st.creditExps || []).length)
-        .sort((a, b) => a - b);
+      const addedList = (exps || []).map((e) => Number(e)).filter(Number.isFinite).filter((e) => !(st.creditExps || []).includes(e) || !(st.creditExps || []).length).sort((a, b) => a - b);
+      // 新增卡的发放时间，用于卡片上写「发 → 到」
+      const addedGranted = addedList.map((e) => (cur || []).find((c) => c.exp === e)?.granted ?? null);
       const lines2 = addedList
         .map((e, idx) => {
           const d = (e - now()) / 864e5;
           const left = d >= 1 ? `还剩 ${Math.ceil(d)} 天` : d > 0 ? "不足 1 天" : "已过期";
-          return `• ${fmtD(e)} 到期（${left}）`;
+          const g = addedGranted[idx];
+          return `• 发 ${g ? fmtDSec(g) : "未知"} → 到 ${fmtDSec(e)}（${left}）`;
         })
         .join("\n");
       out.push({
@@ -532,6 +544,7 @@ function usageEvents(st, snap, rcs = null) {
     }
   }
   if (exps) st.creditExps = exps;
+  if (cur) st.creditCards = cur; // 存完整卡片（发放+到期），供下一轮认出「哪一张」
   const cr = snap.rl.credits?.has_credits ? Number(snap.rl.credits.balance) : null;
   if (cr != null) {
     if (st.seenCredits == null) st.seenCredits = cr;
@@ -662,7 +675,7 @@ function buildExpiryCard(ec, n) {
   const d = Math.max(0, Math.ceil(ec.daysLeft));
   return {
     header: { template: "yellow", title: { tag: "plain_text", content: "🎫 Codex 重置卡即将过期" } },
-    elements: [{ tag: "markdown", content: `最近一张重置卡 **${fmtD(ec.exp)} 到期**（${d > 0 ? `还剩 ${d} 天` : "不足 1 天"}）${n != null ? `｜当前剩 ${n} 张` : ""}\n趁没过期先用掉，否则作废。` }],
+    elements: [{ tag: "markdown", content: `最近一张重置卡 **${fmtDSec(ec.exp)} 到期**（${d > 0 ? `还剩 ${d} 天` : "不足 1 天"}）${n != null ? `｜当前剩 ${n} 张` : ""}\n趁没过期先用掉，否则作废。` }],
   };
 }
 // 监控每轮调用：最近一张卡 ≤EXPIRY_WARN_DAYS 天到期且未提醒过 → 推一条（按 expires_at 去重；静默时段顺延）
@@ -890,7 +903,7 @@ async function cardSendOnce() {
   const rcs = await fetchResetCredits();
   const rcCount = rcs && typeof rcs.available_count === "number" ? rcs.available_count : null;
   const card = buildStatusCard(snap.rl, snap.ts || now(), loadState(), true, rcCount, rcs && rcs.credits ? rcs.credits : null);
-  card.header.title.content.content = "（测试）" + card.header.title.content.content;
+  card.header.title.content = "（测试）" + card.header.title.content;
   await sendPush(card);
   log("manual card sent");
   console.log("sent");
