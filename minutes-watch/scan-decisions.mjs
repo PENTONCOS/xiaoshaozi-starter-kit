@@ -41,10 +41,24 @@ const STRONG = [
 const WEAK = ['我觉得', '我建议', '必须', '确定', '原则', '最终', '结论'];
 
 function loadSegments(file) {
+  // 本地转录产物是 `[hh:mm:ss.xx -> hh:mm:ss.yy] 正文`、没有说话人；妙记产物是 `Speaker N hh:mm:ss`。
+  // 直接读原始 .transcript.txt 时两种都要能解析，否则本地音频那场会被读成 0 段并假 PASS。
+  const spkSide = file.replace(/\.transcript\.txt$/, '.speakers.txt');
+  if (spkSide !== file && fs.existsSync(spkSide)) file = spkSide;
   const raw = fs.readFileSync(file, 'utf8');
   const out = [];
   let cur = null;
   for (const line of raw.split('\n')) {
+    const local = line.trim().match(/^\[(\d{1,2}):(\d{2}):(\d{2})(?:\.\d+)?\s*->[^\]]*\]\s*(.*)$/);
+    if (local) {
+      out.push({ spk: -1, t: +local[1] * 3600 + +local[2] * 60 + +local[3], tx: [local[4]] });
+      continue;
+    }
+    const mmss = line.trim().match(/^\[(\d+):(\d{2})\]\s*(S\d+):\s*(.*)$/);
+    if (mmss) {
+      out.push({ spk: -1, t: +mmss[1] * 60 + +mmss[2], tx: [mmss[4]] });
+      continue;
+    }
     const m = line.trim().match(/^Speaker\s+(\d+)\s+(\d{1,2}):(\d{2}):(\d{2})/);
     if (m) {
       cur = { spk: Number(m[1]), t: +m[2] * 3600 + +m[3] * 60 + +m[4], tx: [] };
