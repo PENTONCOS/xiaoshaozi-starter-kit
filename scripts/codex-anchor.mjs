@@ -32,7 +32,7 @@ const SAFE_RESERVE_PP = 10;     // 安全余量：建议速度按「到重置留
 const PRE_WARN_PP = 75;         // 5h 提前哨档位（2026-10-13 用户从 60 提到 75）
 const BURN_COOLDOWN_MS = 45 * 60 * 1000;
 const FAIL_COOLDOWN_MS = 60 * 60 * 1000;
-const AUTO_PROBE_FROM = 9, AUTO_PROBE_TO = 21; // 自动补锚时段（北京时间）
+const AUTO_PROBE_FROM = 8, AUTO_PROBE_TO = 21; // 自动补锚时段（北京时间）：2026-12-10 用户定案，早 9 点改 8 点
 const AUTO_PROBE_IDLE_MIN_MS = Number(process.env.AUTO_PROBE_IDLE_MS ?? 0); // 去抖窗（2026-10-14 用户定案改为 0 = 判闲即探；设 >0 可恢复等待）
 const AUTO_PROBE_COOLDOWN_MS = 90 * 60 * 1000; // 两次自动补锚最短间隔
 const AUTO_PROBE_MAX_PER_DAY = 6;              // 每日自动补锚上限（成为主力后放宽；真正的成本闸门是「仅在真空闲时探」）
