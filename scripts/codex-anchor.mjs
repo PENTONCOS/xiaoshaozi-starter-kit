@@ -36,9 +36,9 @@ function accountNamespaceOf(accountId) {
   return null;
 }
 const ACCOUNT_NAMESPACE = ACCOUNT === "__main__" ? null : accountNamespaceOf(ACCOUNT);
-// 账号称呼（2026-12-15 用户定）：老号 = 土耳其账号（每月 12 日续费），新号 = 美服账号（每月 15 日续费）
+// 账号称呼（2026-12-15 用户定）：土耳其账号（每月 12 日续费）/ 美服账号（每月 15 日续费）
 const ACCOUNT_LABELS = { "__main__": "土耳其账号", "chatgpt-1797348034345": "美服账号" };
-const ACCOUNT_LABEL = ACCOUNT_LABELS[ACCOUNT] || (ACCOUNT === "__main__" ? "土耳其账号" : `新号 ${ACCOUNT_NAMESPACE || ACCOUNT.slice(0, 14)}`);
+const ACCOUNT_LABEL = ACCOUNT_LABELS[ACCOUNT] || (ACCOUNT === "__main__" ? "土耳其账号" : (ACCOUNT_NAMESPACE || ACCOUNT.slice(0, 14)));
 const ACCOUNT_TAG = ` · ${ACCOUNT_LABEL}`;
 const STATE_PATH = process.env.ANCHOR_STATE || (ACCOUNT === "__main__"
   ? join(homedir(), "my-assistant/state/codex-anchor-state.json")
@@ -1013,7 +1013,7 @@ async function listQuotaAccounts() {
   } catch { return ["__main__"]; }
 }
 function stripAcctTag(t) {
-  return String(t || "").replace(/\s*·\s*(土耳其账号|美服账号|老号 main|新号 [a-z0-9_-]+)\s*$/i, "").trim();
+  return String(t || "").replace(/\s*·\s*(土耳其账号|美服账号|[a-z0-9_-]+)\s*$/i, "").trim();
 }
 function cardKind(card) {
   const t = stripAcctTag(card?.header?.title?.content || "");

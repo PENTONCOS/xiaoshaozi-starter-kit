@@ -33,7 +33,7 @@ function token() {
 }
 const H = () => ({ Authorization: "Bearer " + token(), "Content-Type": "application/json" });
 
-// 多账号（2026-12-15）：--account 可传 main/老号、new/新号、命名空间（pbbec54）或完整账号 id
+// 多账号（2026-12-15）：--account 可传 土耳其账号/main、美服账号/new、命名空间（pbbec54）或完整账号 id
 function accountNamespaceOf(accountId) {
   try {
     const cfg = JSON.parse(readFileSync(join(homedir(), ".opencodex/config.json"), "utf8"));
@@ -42,10 +42,10 @@ function accountNamespaceOf(accountId) {
   return null;
 }
 function accountLabel(accountId) {
-  // 2026-12-15 用户定：老号 = 土耳其账号，新号 = 美服账号
+  // 2026-12-15 用户定：main = 土耳其账号；chatgpt-1797348034345 = 美服账号
   if (accountId === "__main__") return "土耳其账号";
   if (accountId === "chatgpt-1797348034345") return "美服账号";
-  return `新号 ${accountNamespaceOf(accountId) || String(accountId).slice(0, 14)}`;
+  return accountNamespaceOf(accountId) || String(accountId).slice(0, 14);
 }
 function accountTag(accountId) { return " · " + accountLabel(accountId); }
 function resolveAccountId(arg) {
