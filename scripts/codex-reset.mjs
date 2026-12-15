@@ -42,12 +42,22 @@ function accountNamespaceOf(accountId) {
   return null;
 }
 function accountLabel(accountId) {
-  return accountId === "__main__" ? "老号 main" : `新号 ${accountNamespaceOf(accountId) || String(accountId).slice(0, 14)}`;
+  // 2026-12-15 用户定：老号 = 土耳其账号，新号 = 美服账号
+  if (accountId === "__main__") return "土耳其账号";
+  if (accountId === "chatgpt-1797348034345") return "美服账号";
+  return `新号 ${accountNamespaceOf(accountId) || String(accountId).slice(0, 14)}`;
 }
 function accountTag(accountId) { return " · " + accountLabel(accountId); }
 function resolveAccountId(arg) {
   if (!arg) return "__main__";
-  if (arg === "main" || arg === "__main__" || arg === "老号") return "__main__";
+  if (arg === "main" || arg === "__main__" || arg === "老号" || arg === "土耳其" || arg === "土耳其账号" || arg === "turkey") return "__main__";
+  if (arg === "美服" || arg === "美服账号" || arg === "us" || arg === "new" || arg === "新号") {
+    try {
+      const cfg = JSON.parse(readFileSync(join(homedir(), ".opencodex/config.json"), "utf8"));
+      const ids = Object.values(cfg?.codexAccountNamespaces || {}).filter((v) => v && v !== "@main" && v !== "__main__");
+      if (ids.length) return ids[ids.length - 1];
+    } catch { /* fallthrough */ }
+  }
   try {
     const cfg = JSON.parse(readFileSync(join(homedir(), ".opencodex/config.json"), "utf8"));
     const ns = cfg?.codexAccountNamespaces || {};

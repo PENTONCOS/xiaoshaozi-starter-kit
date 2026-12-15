@@ -36,7 +36,9 @@ function accountNamespaceOf(accountId) {
   return null;
 }
 const ACCOUNT_NAMESPACE = ACCOUNT === "__main__" ? null : accountNamespaceOf(ACCOUNT);
-const ACCOUNT_LABEL = ACCOUNT === "__main__" ? "老号 main" : `新号 ${ACCOUNT_NAMESPACE || ACCOUNT.slice(0, 14)}`;
+// 账号称呼（2026-12-15 用户定）：老号 = 土耳其账号（每月 12 日续费），新号 = 美服账号（每月 15 日续费）
+const ACCOUNT_LABELS = { "__main__": "土耳其账号", "chatgpt-1797348034345": "美服账号" };
+const ACCOUNT_LABEL = ACCOUNT_LABELS[ACCOUNT] || (ACCOUNT === "__main__" ? "土耳其账号" : `新号 ${ACCOUNT_NAMESPACE || ACCOUNT.slice(0, 14)}`);
 const ACCOUNT_TAG = ` · ${ACCOUNT_LABEL}`;
 const STATE_PATH = process.env.ANCHOR_STATE || (ACCOUNT === "__main__"
   ? join(homedir(), "my-assistant/state/codex-anchor-state.json")
@@ -1011,7 +1013,7 @@ async function listQuotaAccounts() {
   } catch { return ["__main__"]; }
 }
 function stripAcctTag(t) {
-  return String(t || "").replace(/\s*·\s*(老号 main|新号 [a-z0-9_-]+)\s*$/i, "").trim();
+  return String(t || "").replace(/\s*·\s*(土耳其账号|美服账号|老号 main|新号 [a-z0-9_-]+)\s*$/i, "").trim();
 }
 function cardKind(card) {
   const t = stripAcctTag(card?.header?.title?.content || "");
@@ -1094,9 +1096,9 @@ try {
   else if (process.env.LEVEL_TEST === "1") await levelTest();
   else if (mode === "monitor") { if (process.env.ANCHOR_ACCOUNT) await monitor(); else await monitorAll(); }
   else if (process.env.MERGE_TEST === "1") {
-    const a = { header: { template: "orange", title: { tag: "plain_text", content: "🟠⏱ Codex 5h 窗口 · 已用 83% · 老号 main" } }, elements: [{ tag: "markdown", content: "AAA body" }] };
-    const b = { header: { template: "yellow", title: { tag: "plain_text", content: "🟡⏱ Codex 5h 窗口 · 已用 76% · 新号 pbbec54" } }, elements: [{ tag: "markdown", content: "BBB body" }] };
-    console.log(JSON.stringify(mergeCard([{ acct: "__main__", label: "老号 main", card: a }, { acct: "chatgpt-x", label: "新号 pbbec54", card: b }]), null, 1));
+    const a = { header: { template: "orange", title: { tag: "plain_text", content: "🟠⏱ Codex 5h 窗口 · 已用 83% · 土耳其账号" } }, elements: [{ tag: "markdown", content: "AAA body" }] };
+    const b = { header: { template: "yellow", title: { tag: "plain_text", content: "🟡⏱ Codex 5h 窗口 · 已用 76% · 美服账号" } }, elements: [{ tag: "markdown", content: "BBB body" }] };
+    console.log(JSON.stringify(mergeCard([{ acct: "__main__", label: "土耳其账号", card: a }, { acct: "chatgpt-x", label: "美服账号", card: b }]), null, 1));
   }
   else { console.error("usage: codex-anchor.mjs monitor"); process.exit(2); }
 } catch (e) {
