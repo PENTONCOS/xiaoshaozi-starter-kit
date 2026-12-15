@@ -33,12 +33,43 @@ function token() {
 }
 const H = () => ({ Authorization: "Bearer " + token(), "Content-Type": "application/json" });
 
-async function getQuota() {
+// 多账号（2026-12-15）：--account 可传 main/老号、new/新号、命名空间（pbbec54）或完整账号 id
+function accountNamespaceOf(accountId) {
+  try {
+    const cfg = JSON.parse(readFileSync(join(homedir(), ".opencodex/config.json"), "utf8"));
+    for (const [ns, id] of Object.entries(cfg?.codexAccountNamespaces || {})) if (id === accountId) return ns;
+  } catch { /* best-effort */ }
+  return null;
+}
+function accountLabel(accountId) {
+  return accountId === "__main__" ? "老号 main" : `新号 ${accountNamespaceOf(accountId) || String(accountId).slice(0, 14)}`;
+}
+function accountTag(accountId) { return " · " + accountLabel(accountId); }
+function resolveAccountId(arg) {
+  if (!arg) return "__main__";
+  if (arg === "main" || arg === "__main__" || arg === "老号") return "__main__";
+  try {
+    const cfg = JSON.parse(readFileSync(join(homedir(), ".opencodex/config.json"), "utf8"));
+    const ns = cfg?.codexAccountNamespaces || {};
+    if (ns[arg]) return ns[arg];
+    const hit = Object.values(ns).find((v) => v === arg || (typeof v === "string" && v.endsWith(arg)));
+    if (hit && hit !== "@main") return hit;
+  } catch { /* fallthrough */ }
+  return arg;
+}
+function statePathFor(accountId) {
+  if (accountId === "__main__") return STATE_PATH;
+  const safe = String(accountId).replace(/[^a-zA-Z0-9_-]/g, "_");
+  return join(homedir(), "my-assistant/state/codex-anchor-state." + safe + ".json");
+}
+async function getQuotas() {
   const r = await fetch(BASE + "/api/codex-auth/quota", { headers: H(), signal: AbortSignal.timeout(8000) });
   if (!r.ok) throw new Error("quota HTTP " + r.status);
-  const qs = (await r.json()).quotas || {};
-  const key = qs.__main__ ? "__main__" : Object.keys(qs)[0];
-  return { accountId: key, q: qs[key] };
+  return (await r.json()).quotas || {};
+}
+async function getQuota(accountId = "__main__") {
+  const qs = await getQuotas();
+  return { accountId, q: qs[accountId] || null };
 }
 async function getResetCredits(accountId) {
   const r = await fetch(BASE + "/api/codex-auth/reset-credits?accountId=" + encodeURIComponent(accountId), { headers: H(), signal: AbortSignal.timeout(20000) });
@@ -64,12 +95,13 @@ async function consume(accountId, operationId) {
   }
   return { status: 503, body: { error: "server_busy" } };
 }
-function syncState(q) {
+function syncState(q, accountId = "__main__") {
   try {
-    const st = JSON.parse(readFileSync(STATE_PATH, "utf8"));
+    const p = statePathFor(accountId);
+    const st = JSON.parse(readFileSync(p, "utf8"));
     if (q && q.resetCredits != null) st.seenResetCredits = q.resetCredits;
     if (q && q.credits && q.credits.balance != null) st.seenCredits = Number(q.credits.balance);
-    writeFileSync(STATE_PATH, JSON.stringify(st));
+    writeFileSync(p, JSON.stringify(st));
   } catch (e) { log("[warn] state sync skipped:", e.message); }
 }
 async function notify(card) {
@@ -118,7 +150,7 @@ function statusText(accountId, q, rc) {
   const n = rc && typeof rc.available_count === "number" ? rc.available_count : "?";
   const exp = rc && Array.isArray(rc.credits) && rc.credits.length ? rc.credits.map((c) => String(c.expires_at || "").slice(0, 10)).join(" / ") : "-";
   return [
-    "账号: " + accountId,
+    "账号: " + accountLabel(accountId),
     `5h 窗口: ${short}%（${shortReset} 重置）`,
     `周窗口: ${weekly}%（${weeklyReset} 重置）`,
     `Credits: ${fmtCredits(bal)}`,
@@ -128,31 +160,44 @@ function statusText(accountId, q, rc) {
 
 async function main() {
   if (!token()) { console.error("缺少 ~/.opencodex/admin-api-token"); process.exit(1); }
-  const { accountId, q } = await getQuota();
+  const acctArg = args.includes("--account") ? args[args.indexOf("--account") + 1] : null;
   await refreshFx();
-  const rc = await getResetCredits(accountId).catch((e) => ({ error: e.message }));
 
   if (!wantConsume) {
-    if (asJson) log(JSON.stringify({ accountId, quota: q, resetCredits: rc }, null, 2));
-    else log(statusText(accountId, q, rc));
-    if (rc && rc.error) { console.error("reset-credits 查询失败: " + rc.error); process.exit(1); }
+    const quotas = await getQuotas();
+    const ids = acctArg ? [resolveAccountId(acctArg)] : Object.keys(quotas);
+    const rows = [];
+    for (const id of ids) {
+      const q = quotas[id] || null;
+      const rc = await getResetCredits(id).catch((e) => ({ error: e.message }));
+      rows.push({ accountId: id, label: accountLabel(id), quota: q, resetCredits: rc });
+    }
+    if (asJson) log(JSON.stringify(rows.length === 1 ? rows[0] : rows, null, 2));
+    else {
+      log(rows.map((r) => `【${r.label}】\n` + statusText(r.accountId, r.quota, r.resetCredits)).join("\n\n"));
+    }
+    if (rows.some((r) => r.resetCredits && r.resetCredits.error)) { console.error("reset-credits 查询失败"); process.exit(1); }
     return;
   }
   if (!hasYes) { console.error("拒绝执行：消耗重置卡需显式 --consume --yes（不可逆操作）"); process.exit(2); }
 
+  const accountId = resolveAccountId(acctArg);
+  const q0 = (await getQuota(accountId)).q;
+  const rc = await getResetCredits(accountId).catch((e) => ({ error: e.message }));
   const beforeCards = rc && typeof rc.available_count === "number" ? rc.available_count : null;
-  if (beforeCards === 0) { console.error("没有可用的重置卡，未执行。"); process.exit(3); }
+  if (beforeCards === 0) { console.error(`【${accountLabel(accountId)}】没有可用的重置卡，未执行。`); process.exit(3); }
+  if (beforeCards == null) { console.error(`【${accountLabel(accountId)}】读取重置卡失败: ${rc && rc.error || "unknown"}`); process.exit(3); }
 
   const operationId = randomUUID();
-  log(`正在消耗 1 张重置卡（operationId=${operationId}）…`);
+  log(`正在消耗 1 张重置卡（${accountLabel(accountId)}，operationId=${operationId}）…`);
   const res = await consume(accountId, operationId);
   log("consume →", res.status, JSON.stringify(res.body));
 
   const ok = res.status === 200 && ["reset", "already_redeemed"].includes(res.body && res.body.code);
   await refresh();
-  const after = await getQuota();
+  const after = await getQuota(accountId);
   const rc2 = await getResetCredits(after.accountId).catch(() => rc);
-  syncState(after.q);
+  syncState(after.q, accountId);
 
   const newCards = rc2 && typeof rc2.available_count === "number" ? rc2.available_count : "?";
   const q2 = after.q;
@@ -168,7 +213,7 @@ async function main() {
   else log("\n" + body);
 
   try {
-    await notify({ header: { template: ok ? "blue" : "orange", title: { tag: "plain_text", content: ok ? "🔄 Codex 额度已重置" : "⚠️ Codex 重置结果待确认" } }, elements: [{ tag: "markdown", content: body }] });
+    await notify({ header: { template: ok ? "blue" : "orange", title: { tag: "plain_text", content: (ok ? "🔄 Codex 额度已重置" : "⚠️ Codex 重置结果待确认") + accountTag(accountId) } }, elements: [{ tag: "markdown", content: `**${accountLabel(accountId)}**\n${body}` }] });
     log("已推送【通知】群");
   } catch (e) { log("[warn] 通知推送失败:", e.message); }
 

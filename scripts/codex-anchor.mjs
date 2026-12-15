@@ -17,10 +17,10 @@
 // 到期提醒 : 监控每轮读 reset-credits，最近一张卡 ≤7 天到期且未提醒过 → 单独推一条（按 expires_at 去重）。
 // 调度     : monitor 24/7 每 10 分钟（整点对齐 :00/:10/…/:50，含 09:00 一跳）；不区分工作日与时段（2026-10-12 定案）。
 
-import { readdirSync, statSync, readFileSync, writeFileSync, appendFileSync, existsSync, mkdirSync } from "node:fs";
+import { readdirSync, statSync, readFileSync, writeFileSync, appendFileSync, existsSync, mkdirSync, unlinkSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { spawnSync } from "node:child_process";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { getSender } from "/Users/cospeyton/notify/feishu-notify.mjs";
 
 const SESSIONS = join(homedir(), ".codex/sessions");
@@ -36,7 +36,8 @@ function accountNamespaceOf(accountId) {
   return null;
 }
 const ACCOUNT_NAMESPACE = ACCOUNT === "__main__" ? null : accountNamespaceOf(ACCOUNT);
-const ACCOUNT_TAG = ACCOUNT === "__main__" ? "" : ` · ${ACCOUNT_NAMESPACE || ACCOUNT.slice(0, 14)}`;
+const ACCOUNT_LABEL = ACCOUNT === "__main__" ? "老号 main" : `新号 ${ACCOUNT_NAMESPACE || ACCOUNT.slice(0, 14)}`;
+const ACCOUNT_TAG = ` · ${ACCOUNT_LABEL}`;
 const STATE_PATH = process.env.ANCHOR_STATE || (ACCOUNT === "__main__"
   ? join(homedir(), "my-assistant/state/codex-anchor-state.json")
   : join(homedir(), "my-assistant/state/codex-anchor-state." + ACCOUNT_SAFE + ".json")); // 测试可指向临时文件，避免污染真实状态
@@ -184,11 +185,21 @@ async function probeWithRetry() {
 }
 
 // ---------- feishu ----------
+// 多账号合并（2026-12-15）：子进程不直接发卡，先写进collect文件，父进程按「同类型」合并成一张卡再发。
+const COLLECT = process.env.ANCHOR_COLLECT === "1";
+const COLLECT_FILE = process.env.ANCHOR_COLLECT_FILE || "";
+function collectCard(channel, card) {
+  if (!COLLECT_FILE) return;
+  try { appendFileSync(COLLECT_FILE, JSON.stringify({ channel, acct: ACCOUNT, label: ACCOUNT_LABEL, card }) + "\n"); }
+  catch (e) { log("collect write failed:", e.message); }
+}
 async function sendPush(card) { // 日报卡 → 通知群
+  if (COLLECT) { collectCard("push", card); return true; }
   const { send } = await getSender("codex-anchor", "push");
   return send(card);
 }
 async function sendAlert(card) { // 余量/燃烧过快 → 告警群
+  if (COLLECT) { collectCard("alert", card); return true; }
   const { send } = await getSender("codex-anchor", "alert");
   return send(card);
 }
@@ -999,11 +1010,65 @@ async function listQuotaAccounts() {
     return keys.sort((a, b) => (a === "__main__" ? -1 : b === "__main__" ? 1 : 0));
   } catch { return ["__main__"]; }
 }
+function stripAcctTag(t) {
+  return String(t || "").replace(/\s*·\s*(老号 main|新号 [a-z0-9_-]+)\s*$/i, "").trim();
+}
+function cardKind(card) {
+  const t = stripAcctTag(card?.header?.title?.content || "");
+  if (t.includes("消耗过快")) return t.includes("周窗口") ? "burn-week" : "burn-5h";
+  if (t.includes("5h 窗口")) return "5h";
+  if (t.includes("周窗口")) return "week";
+  if (t.includes("窗口已锚定")) return "anchor";
+  return t;
+}
+function cardBodyText(card) {
+  return (card.elements || [])
+    .map((e) => (e.tag === "markdown" ? e.content : e.tag === "div" ? (e.text?.content || "") : ""))
+    .filter(Boolean).join("\n\n");
+}
+// 同类型 + 不同账号 → 合成一张卡（每个账号一个小节）
+function mergeCard(entries) {
+  const first = entries[0].card;
+  let base = stripAcctTag(first?.header?.title?.content || "");
+  base = base.replace(/已用 \d+%/, "").replace(/\s*·\s*$/, "").trim();
+  const title = `${base} · ${entries.length} 个账号`;
+  const els = [];
+  entries.forEach((e, i) => {
+    if (i) els.push({ tag: "hr" });
+    els.push({ tag: "markdown", content: `**${e.label}**` });
+    for (const el of (e.card?.elements || [])) els.push(el);
+  });
+  return { ...first, header: { ...(first.header || {}), title: { tag: "plain_text", content: title } }, elements: els };
+}
+async function flushOutbox(entries) {
+  const groups = new Map();
+  for (const e of entries) {
+    const k = e.channel + "|" + cardKind(e.card);
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(e);
+  }
+  for (const [, list] of groups) {
+    const acctsInGroup = new Set(list.map((e) => e.acct));
+    const merge = list.length > 1 && acctsInGroup.size > 1;
+    if (merge) {
+      const card = mergeCard(list);
+      if (list[0].channel === "alert") await sendAlert(card); else await sendPush(card);
+      log("merged card sent:", card.header?.title?.content || "");
+    } else {
+      for (const e of list) {
+        if (e.channel === "alert") await sendAlert(e.card); else await sendPush(e.card);
+        log("card sent:", e.card?.header?.title?.content || "");
+      }
+    }
+  }
+}
 async function monitorAll() {
   const accts = await listQuotaAccounts();
+  const collectFile = join(tmpdir(), `codex-anchor-collect-${process.pid}.jsonl`);
+  try { writeFileSync(collectFile, ""); } catch { /* best-effort */ }
   for (const a of accts) {
     const r = spawnSync(process.execPath, [process.argv[1], "monitor"], {
-      env: { ...process.env, ANCHOR_ACCOUNT: a },
+      env: { ...process.env, ANCHOR_ACCOUNT: a, ANCHOR_COLLECT: "1", ANCHOR_COLLECT_FILE: collectFile },
       encoding: "utf8",
       timeout: 300000,
     });
@@ -1011,6 +1076,10 @@ async function monitorAll() {
     if (r.stderr) process.stderr.write(r.stderr);
     if (r.error) console.error("[codex-anchor] child failed for", a, r.error.message);
   }
+  let entries = [];
+  try { entries = readFileSync(collectFile, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)); } catch { /* none */ }
+  try { unlinkSync(collectFile); } catch { /* ignore */ }
+  if (entries.length) await flushOutbox(entries);
 }
 
 // ---------- main ----------
@@ -1024,6 +1093,11 @@ try {
   else if (process.env.BURN_TEST === "1") await burnedTest();
   else if (process.env.LEVEL_TEST === "1") await levelTest();
   else if (mode === "monitor") { if (process.env.ANCHOR_ACCOUNT) await monitor(); else await monitorAll(); }
+  else if (process.env.MERGE_TEST === "1") {
+    const a = { header: { template: "orange", title: { tag: "plain_text", content: "🟠⏱ Codex 5h 窗口 · 已用 83% · 老号 main" } }, elements: [{ tag: "markdown", content: "AAA body" }] };
+    const b = { header: { template: "yellow", title: { tag: "plain_text", content: "🟡⏱ Codex 5h 窗口 · 已用 76% · 新号 pbbec54" } }, elements: [{ tag: "markdown", content: "BBB body" }] };
+    console.log(JSON.stringify(mergeCard([{ acct: "__main__", label: "老号 main", card: a }, { acct: "chatgpt-x", label: "新号 pbbec54", card: b }]), null, 1));
+  }
   else { console.error("usage: codex-anchor.mjs monitor"); process.exit(2); }
 } catch (e) {
   console.error("FATAL", e);
