@@ -748,7 +748,8 @@ async function monitor() {
   // 24/7：不区分工作日与时段，缓存读快照零请求
   let snap = await fetchOcxQuota(true);
   let src = "ocx";
-  if (!snap) { snap = readSnapshot(); src = "rollout"; }
+  // rollout 兜底只认主号（~/.codex/sessions 里混着所有账号/命名空间的会话，分不清归属）
+  if (!snap && ACCOUNT === "__main__") { snap = readSnapshot(); src = "rollout"; }
   if (!snap) { log("no snapshot yet"); return; }
   const snapAgeMin = Math.round((now() - snap.ts) / 6e4);
   if (src === "rollout" && snapAgeMin > 60) { log("stale rollout snapshot " + snapAgeMin + "m, skip"); return; }
