@@ -595,7 +595,7 @@ function usageEvents(st, snap, rcs = null) {
   return out;
 }
 function beijingHour() { return Number(new Intl.DateTimeFormat("en-US", { timeZone: BEIJING, hour: "2-digit", hour12: false }).format(new Date())); }
-function inQuietHours() { const h = beijingHour(); return h >= 23 || h < 8; }
+function inQuietHours() { if (process.env.ANCHOR_TEST_NO_QUIET === "1") return false; const h = beijingHour(); return h >= 23 || h < 8; }
 // 空闲窗口判定：relay 对「无活动窗口」报 reset = 观测时刻 + 整窗长（2026-10-13 实测会随刷新滑动）；
 // 真锚定后该差值 < 整窗长并持续缩小。rollout 快照无 observedAt → 不触发。
 function windowIdle(snap) {
