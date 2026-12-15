@@ -24,8 +24,23 @@ import { homedir } from "node:os";
 import { getSender } from "/Users/cospeyton/notify/feishu-notify.mjs";
 
 const SESSIONS = join(homedir(), ".codex/sessions");
-const STATE_PATH = process.env.ANCHOR_STATE || join(homedir(), "my-assistant/state/codex-anchor-state.json"); // 测试可指向临时文件，避免污染真实状态
-const LOG_TAG = "[codex-anchor]";
+// 多账号（2026-12-15）：ANCHOR_ACCOUNT = 账号 key（__main__ 或 chatgpt-<id>）。
+// 每个账号各自一份 state 文件，单账号逻辑原样复用；不设时只跑 __main__。
+const ACCOUNT = process.env.ANCHOR_ACCOUNT || "__main__";
+const ACCOUNT_SAFE = String(ACCOUNT).replace(/[^a-zA-Z0-9_-]/g, "_");
+function accountNamespaceOf(accountId) {
+  try {
+    const cfg = JSON.parse(readFileSync(join(homedir(), ".opencodex/config.json"), "utf8"));
+    for (const [ns, id] of Object.entries(cfg?.codexAccountNamespaces || {})) if (id === accountId) return ns;
+  } catch { /* best-effort */ }
+  return null;
+}
+const ACCOUNT_NAMESPACE = ACCOUNT === "__main__" ? null : accountNamespaceOf(ACCOUNT);
+const ACCOUNT_TAG = ACCOUNT === "__main__" ? "" : ` · ${ACCOUNT_NAMESPACE || ACCOUNT.slice(0, 14)}`;
+const STATE_PATH = process.env.ANCHOR_STATE || (ACCOUNT === "__main__"
+  ? join(homedir(), "my-assistant/state/codex-anchor-state.json")
+  : join(homedir(), "my-assistant/state/codex-anchor-state." + ACCOUNT_SAFE + ".json")); // 测试可指向临时文件，避免污染真实状态
+const LOG_TAG = "[codex-anchor" + (ACCOUNT === "__main__" ? "" : ":" + (ACCOUNT_NAMESPACE || ACCOUNT_SAFE)) + "]";
 const BURN_WINDOW_MIN = 30;     // 燃烧速率观察窗
 const BURN_JUMP_PP = 15;        // 30min 内涨 15 个百分点 → 燃烧过快
 const SAFE_RESERVE_PP = 10;     // 安全余量：建议速度按「到重置留 10% 不用光」计算
@@ -150,9 +165,15 @@ function markBackgroundCall(model, caller) {
     appendFileSync(BACKGROUND_CALLS, JSON.stringify({ model, caller, ts: Date.now() }) + "\n");
   } catch { /* marker is best-effort; never break the probe */ }
 }
+function probeModel() {
+  if (ACCOUNT === "__main__") return PROBE_MODEL;
+  const bare = PROBE_MODEL.includes("/") ? PROBE_MODEL.slice(PROBE_MODEL.indexOf("/") + 1) : PROBE_MODEL;
+  return ACCOUNT_NAMESPACE ? `${ACCOUNT_NAMESPACE}/${bare}` : PROBE_MODEL;
+}
 function probeOnce() {
-  markBackgroundCall(PROBE_MODEL, "codex-anchor");
-  const r = spawnSync("codex", ["exec", "--skip-git-repo-check", "-s", "read-only", "-m", PROBE_MODEL, "Reply with exactly: OK"], { timeout: 180000, encoding: "utf8" });
+  const model = probeModel();
+  markBackgroundCall(model, "codex-anchor");
+  const r = spawnSync("codex", ["exec", "--skip-git-repo-check", "-s", "read-only", "-m", model, "Reply with exactly: OK"], { timeout: 180000, encoding: "utf8" });
   return !r.error && (r.status === 0 || r.stdout);
 }
 async function probeWithRetry() {
@@ -231,11 +252,11 @@ function levelCard5h(lvl, usedPct, resetSec, weeklyPct, test = false, eta = null
   const tpl = lvl >= 95 ? ["red", "🔴"] : lvl >= 80 ? ["orange", "🟠"] : ["yellow", "🟡"];
   const kind = lvl === PRE_WARN_PP ? "提前哨线" : "告警线";
   const base = `5h 窗口已用 **${usedPct}%**（${fmtT(resetSec * 1000)} 重置，${remainStr(resetSec)}）`;
-  return { header: { template: tpl[0], title: { tag: "plain_text", content: (test ? "【测试】" : "") + `${tpl[1]}⏱ Codex 5h 窗口 · 已用 ${usedPct}%` } }, elements: [{ tag: "markdown", content: `**⏱ 5 小时窗口**（每 5 小时重置）\n${base}\n已越过 **${lvl}%** ${kind}${eta ? `\n⏳ ${eta}` : ""}\n—— 周窗口是另一条线：已用 **${weeklyPct ?? "?"}%**` }] };
+  return { header: { template: tpl[0], title: { tag: "plain_text", content: (test ? "【测试】" : "") + `${tpl[1]}⏱ Codex 5h 窗口 · 已用 ${usedPct}%` + ACCOUNT_TAG } }, elements: [{ tag: "markdown", content: `**⏱ 5 小时窗口**（每 5 小时重置）\n${base}\n已越过 **${lvl}%** ${kind}${eta ? `\n⏳ ${eta}` : ""}\n—— 周窗口是另一条线：已用 **${weeklyPct ?? "?"}%**` }] };
 }
 function levelCardWeek(lvl, usedPct, resetSec, p5, test = false, eta = null) {
   const tpl = lvl >= 90 ? ["red", "🔴"] : lvl >= 75 ? ["orange", "🟠"] : ["yellow", "🟡"];
-  return { header: { template: tpl[0], title: { tag: "plain_text", content: (test ? "【测试】" : "") + `${tpl[1]}📅 Codex 周窗口 · 已用 ${usedPct}%` } }, elements: [{ tag: "markdown", content: `**📅 周窗口**（每周重置一次）\n已用 **${usedPct}%**（${fmtDT(resetSec * 1000)} 重置）\n已越过 **${lvl}%** 告警线${eta ? `\n⏳ ${eta}` : ""}\n—— 5h 窗口是另一条线：已用 ${p5}%` }] };
+  return { header: { template: tpl[0], title: { tag: "plain_text", content: (test ? "【测试】" : "") + `${tpl[1]}📅 Codex 周窗口 · 已用 ${usedPct}%` + ACCOUNT_TAG } }, elements: [{ tag: "markdown", content: `**📅 周窗口**（每周重置一次）\n已用 **${usedPct}%**（${fmtDT(resetSec * 1000)} 重置）\n已越过 **${lvl}%** 告警线${eta ? `\n⏳ ${eta}` : ""}\n—— 5h 窗口是另一条线：已用 ${p5}%` }] };
 }
 // Credits 单位是「积分」，不是美元（2026-10-14 用户定案：500 积分 ≈ 20 美元 → 1 美元 ≈ 25 积分）。
 // 三个单位均用符号：积分 💎 / 美刀 $ / 人民币 ¥（人民币按实时汇率，缓存 12h）。
@@ -317,21 +338,20 @@ function buildStatusCard(rl, snapTs, st, anchored, resetCredits = null, resetCar
     els.push({ tag: "hr" });
     els.push({ tag: "div", text: { tag: "lark_md", content: `**🎫 重置卡到期时间**\n${resetCardList}` } });
   }
-  return { header: { template: p && p.used_percent >= 80 ? "orange" : "green", title: { tag: "plain_text", content: title } }, elements: els };
+  return { header: { template: p && p.used_percent >= 80 ? "orange" : "green", title: { tag: "plain_text", content: title + ACCOUNT_TAG } }, elements: els };
 }
 
 // ---------- opencodex real quota (zero-LLM API source) ----------
 const OCX_QUOTA_URL = process.env.OCX_QUOTA_URL || "http://127.0.0.1:10100/api/codex-auth/quota";
 const OCX_REFRESH_URL = process.env.OCX_REFRESH_URL || "http://127.0.0.1:10100/api/codex-auth/accounts/refresh";
-const OCX_RESET_CREDITS_URL = "http://127.0.0.1:10100/api/codex-auth/reset-credits?accountId=__main__";
+const OCX_RESET_CREDITS_URL = "http://127.0.0.1:10100/api/codex-auth/reset-credits?accountId=" + encodeURIComponent(ACCOUNT);
 const OCX_RESET_CONSUME_URL = "http://127.0.0.1:10100/api/codex-auth/reset-credits/consume";
 const OCX_STALE_MS = 5 * 60 * 1000; // 缓存超过 5 分钟就主动刷新（观测性、零额度）——15min 太松，阈值穿越会被漏报（2026-10-13 实测 78% vs 真实 91%）
 const EXPIRY_WARN_DAYS = 7; // 重置卡到期提醒阈值（天）
 function ocxToken() { try { return readFileSync(join(homedir(), ".opencodex/admin-api-token"), "utf8").trim(); } catch { return ""; } }
 function ocxSnap(j) {
   const qs = (j && j.quotas) || {};
-  const key = qs.__main__ ? "__main__" : Object.keys(qs)[0];
-  const q = key ? qs[key] : null;
+  const q = qs[ACCOUNT] || null;   // 多账号：只取当前 ACCOUNT，取不到就返回 null（不回落别的账号）
   if (!q) return null;
   const bal = q.credits && q.credits.hasCredits ? Number(q.credits.balance) : null;
   const rl = {
@@ -391,7 +411,7 @@ async function consumeResetCredit() {
     const r = await fetch(OCX_RESET_CONSUME_URL, {
       method: "POST",
       headers: { Authorization: "Bearer " + token, "content-type": "application/json" },
-      body: JSON.stringify({ accountId: "__main__", operationId: crypto.randomUUID() }),
+      body: JSON.stringify({ accountId: ACCOUNT, operationId: crypto.randomUUID() }),
       signal: AbortSignal.timeout(30000),
     });
     const txt = await r.text();
@@ -637,7 +657,7 @@ async function maybeAutoAnchor(st, snap) {
 }
 function usageCard(items) {
   return {
-    header: { template: "blue", title: { tag: "plain_text", content: (process.env.USAGE_TEST === "1" ? "【测试】" : "") + (items.length > 1 ? `💳 Codex 额度变动（${items.length} 条）` : items[0].title) } },
+    header: { template: "blue", title: { tag: "plain_text", content: (process.env.USAGE_TEST === "1" ? "【测试】" : "") + (items.length > 1 ? `💳 Codex 额度变动（${items.length} 条）` : items[0].title) + ACCOUNT_TAG } },
     elements: items.map((it) => ({ tag: "markdown", content: `**${it.title}**\n${it.body}` })),
   };
 }
@@ -674,7 +694,7 @@ async function flushUsage(st, fresh) {
 function buildExpiryCard(ec, n) {
   const d = Math.max(0, Math.ceil(ec.daysLeft));
   return {
-    header: { template: "yellow", title: { tag: "plain_text", content: "🎫 Codex 重置卡即将过期" } },
+    header: { template: "yellow", title: { tag: "plain_text", content: "🎫 Codex 重置卡即将过期" + ACCOUNT_TAG } },
     elements: [{ tag: "markdown", content: `最近一张重置卡 **${fmtDSec(ec.exp)} 到期**（${d > 0 ? `还剩 ${d} 天` : "不足 1 天"}）${n != null ? `｜当前剩 ${n} 张` : ""}\n趁没过期先用掉，否则作废。` }],
   };
 }
@@ -804,7 +824,7 @@ async function monitor() {
         st.burnLast = now();
         const minsLeft = (p.resets_at * 1000 - now()) / 6e4;
         const tail = burnTail5h(last.p5, jump, minsLeft, p.resets_at * 1000);
-        card = { header: { template: "orange", title: { tag: "plain_text", content: "⏱🔥 Codex 5h 消耗过快" } }, elements: [{ tag: "markdown", content: `${base}\n近 ${BURN_WINDOW_MIN} 分钟涨 **${jump}%**｜${tail}` }] };
+        card = { header: { template: "orange", title: { tag: "plain_text", content: "⏱🔥 Codex 5h 消耗过快" + ACCOUNT_TAG } }, elements: [{ tag: "markdown", content: `${base}\n近 ${BURN_WINDOW_MIN} 分钟涨 **${jump}%**｜${tail}` }] };
       }
     }
   }
@@ -833,7 +853,7 @@ async function monitor() {
           st.wkBurnLast = now();
           const wDaysLeft = Math.max(0.01, (sw.resets_at * 1000 - now()) / 864e5);
           const wTail = burnTailWeekly(sw.used_percent, wJump, wDaysLeft, sw.resets_at * 1000);
-          card = { header: { template: "orange", title: { tag: "plain_text", content: "📅🔥 Codex 周窗口消耗过快" } }, elements: [{ tag: "markdown", content: wBase + "\n近 3 小时涨 **" + wJump + "%**｜" + wTail }] };
+          card = { header: { template: "orange", title: { tag: "plain_text", content: "📅🔥 Codex 周窗口消耗过快" + ACCOUNT_TAG } }, elements: [{ tag: "markdown", content: wBase + "\n近 3 小时涨 **" + wJump + "%**｜" + wTail }] };
         }
       }
     }
@@ -964,6 +984,34 @@ function catchUpTest() {
   }
 }
 
+// ---------- multi-account: 遍历 quota API 里所有账号，每个账号起一个子进程 ----------
+// 子进程复用单账号逻辑（ANCHOR_ACCOUNT + 独立 state 文件），互不干扰。
+async function listQuotaAccounts() {
+  const token = ocxToken();
+  if (!token) return ["__main__"];
+  try {
+    const r = await fetch(OCX_QUOTA_URL, { headers: { Authorization: "Bearer " + token }, signal: AbortSignal.timeout(8000) });
+    if (!r.ok) return ["__main__"];
+    const j = await r.json();
+    const keys = Object.keys((j && j.quotas) || {});
+    if (!keys.length) return ["__main__"];
+    return keys.sort((a, b) => (a === "__main__" ? -1 : b === "__main__" ? 1 : 0));
+  } catch { return ["__main__"]; }
+}
+async function monitorAll() {
+  const accts = await listQuotaAccounts();
+  for (const a of accts) {
+    const r = spawnSync(process.execPath, [process.argv[1], "monitor"], {
+      env: { ...process.env, ANCHOR_ACCOUNT: a },
+      encoding: "utf8",
+      timeout: 300000,
+    });
+    if (r.stdout) process.stdout.write(r.stdout);
+    if (r.stderr) process.stderr.write(r.stderr);
+    if (r.error) console.error("[codex-anchor] child failed for", a, r.error.message);
+  }
+}
+
 // ---------- main ----------
 try {
   if (process.env.WINDOW_TEST === "1") windowTest();
@@ -974,7 +1022,7 @@ try {
   else if (process.env.CARD_SEND === "1") await cardSendOnce(); // 手动推一次真卡（只读，不补锚）
   else if (process.env.BURN_TEST === "1") await burnedTest();
   else if (process.env.LEVEL_TEST === "1") await levelTest();
-  else if (mode === "monitor") await monitor();
+  else if (mode === "monitor") { if (process.env.ANCHOR_ACCOUNT) await monitor(); else await monitorAll(); }
   else { console.error("usage: codex-anchor.mjs monitor"); process.exit(2); }
 } catch (e) {
   console.error("FATAL", e);
