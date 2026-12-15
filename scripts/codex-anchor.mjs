@@ -1035,13 +1035,20 @@ function mergeCard(entries) {
   const first = entries[0].card;
   let base = stripAcctTag(first?.header?.title?.content || "");
   base = base.replace(/已用 \d+%/, "").replace(/\s*·\s*$/, "").trim();
-  const title = `${base} · ${entries.length} 个账号`;
+  const acctCount = new Set(entries.map((e) => e.acct)).size;
+  const title = `${base} · ${acctCount} 个账号`;
   const els = [];
-  entries.forEach((e, i) => {
-    if (i) els.push({ tag: "hr" });
-    els.push({ tag: "markdown", content: `**${e.label}**` });
-    for (const el of (e.card?.elements || [])) els.push(el);
-  });
+  const byAcct = new Map();
+  for (const e of entries) {
+    if (!byAcct.has(e.acct)) byAcct.set(e.acct, { label: e.label, cards: [] });
+    byAcct.get(e.acct).cards.push(e.card);
+  }
+  let i = 0;
+  for (const [, grp] of byAcct) {
+    if (i++) els.push({ tag: "hr" });
+    els.push({ tag: "markdown", content: `**${grp.label}**` });
+    for (const c of grp.cards) for (const el of (c?.elements || [])) els.push(el);
+  }
   return { ...first, header: { ...(first.header || {}), title: { tag: "plain_text", content: title } }, elements: els };
 }
 async function flushOutbox(entries) {
