@@ -197,11 +197,13 @@ function collectCard(channel, card) {
 }
 async function sendPush(card) { // 日报卡 → 通知群
   if (COLLECT) { collectCard("push", card); return true; }
+  if (process.env.ANCHOR_DRY_SEND === "1") { log("DRY-SEND push:", card?.header?.title?.content || ""); return true; }
   const { send } = await getSender("codex-anchor", "push");
   return send(card);
 }
 async function sendAlert(card) { // 余量/燃烧过快 → 告警群
   if (COLLECT) { collectCard("alert", card); return true; }
+  if (process.env.ANCHOR_DRY_SEND === "1") { log("DRY-SEND alert:", card?.header?.title?.content || ""); return true; }
   const { send } = await getSender("codex-anchor", "alert");
   return send(card);
 }
@@ -1099,6 +1101,11 @@ try {
     const a = { header: { template: "orange", title: { tag: "plain_text", content: "🟠⏱ Codex 5h 窗口 · 已用 83% · 土耳其账号" } }, elements: [{ tag: "markdown", content: "AAA body" }] };
     const b = { header: { template: "yellow", title: { tag: "plain_text", content: "🟡⏱ Codex 5h 窗口 · 已用 76% · 美服账号" } }, elements: [{ tag: "markdown", content: "BBB body" }] };
     console.log(JSON.stringify(mergeCard([{ acct: "__main__", label: "土耳其账号", card: a }, { acct: "chatgpt-x", label: "美服账号", card: b }]), null, 1));
+    process.env.ANCHOR_DRY_SEND = "1";
+    await flushOutbox([
+      { channel: "alert", acct: "__main__", label: "土耳其账号", card: a },
+      { channel: "alert", acct: "chatgpt-1797348034345", label: "美服账号", card: b },
+    ]);
   }
   else { console.error("usage: codex-anchor.mjs monitor"); process.exit(2); }
 } catch (e) {
