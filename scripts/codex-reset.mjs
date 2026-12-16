@@ -42,12 +42,12 @@ function accountNamespaceOf(accountId) {
   return null;
 }
 function accountLabel(accountId) {
-  // 2026-12-15 用户定：main = 土耳其账号；chatgpt-1797348034345 = 美服账号
-  if (accountId === "__main__") return "土耳其账号";
-  if (accountId === "chatgpt-1797348034345") return "美服账号";
+  // 2026-12-15 用户定：main = 土耳其；chatgpt-1797348034345 = 美国（2026-12-16 简化为只保留国家名）
+  if (accountId === "__main__") return "土耳其";
+  if (accountId === "chatgpt-1797348034345") return "美国";
   return accountNamespaceOf(accountId) || String(accountId).slice(0, 14);
 }
-function accountTag(accountId) { return " · " + accountLabel(accountId); }
+function accountTag(accountId) { return "【" + accountLabel(accountId) + "】"; }
 function resolveAccountId(arg) {
   if (!arg) return "__main__";
   if (arg === "main" || arg === "__main__" || arg === "老号" || arg === "土耳其" || arg === "土耳其账号" || arg === "turkey") return "__main__";
@@ -223,7 +223,7 @@ async function main() {
   else log("\n" + body);
 
   try {
-    await notify({ header: { template: ok ? "blue" : "orange", title: { tag: "plain_text", content: (ok ? "🔄 Codex 额度已重置" : "⚠️ Codex 重置结果待确认") + accountTag(accountId) } }, elements: [{ tag: "markdown", content: `**${accountLabel(accountId)}**\n${body}` }] });
+    await notify({ header: { template: ok ? "blue" : "orange", title: { tag: "plain_text", content: accountTag(accountId) + (ok ? "🔄 Codex 额度已重置" : "⚠️ Codex 重置结果待确认") } }, elements: [{ tag: "markdown", content: `**${accountLabel(accountId)}**\n${body}` }] });
     log("已推送【通知】群");
   } catch (e) { log("[warn] 通知推送失败:", e.message); }
 

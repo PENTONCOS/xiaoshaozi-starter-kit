@@ -37,9 +37,9 @@ function accountNamespaceOf(accountId) {
 }
 const ACCOUNT_NAMESPACE = ACCOUNT === "__main__" ? null : accountNamespaceOf(ACCOUNT);
 // 账号称呼（2026-12-15 用户定）：土耳其账号（每月 12 日续费）/ 美服账号（每月 15 日续费）
-const ACCOUNT_LABELS = { "__main__": "土耳其账号", "chatgpt-1797348034345": "美服账号" };
-const ACCOUNT_LABEL = ACCOUNT_LABELS[ACCOUNT] || (ACCOUNT === "__main__" ? "土耳其账号" : (ACCOUNT_NAMESPACE || ACCOUNT.slice(0, 14)));
-const ACCOUNT_TAG = ` · ${ACCOUNT_LABEL}`;
+const ACCOUNT_LABELS = { "__main__": "土耳其", "chatgpt-1797348034345": "美国" }; // 2026-12-16 用户定：只保留 土耳其/美国，放标题最前面
+const ACCOUNT_LABEL = ACCOUNT_LABELS[ACCOUNT] || (ACCOUNT === "__main__" ? "土耳其" : (ACCOUNT_NAMESPACE || ACCOUNT.slice(0, 14)));
+const ACCOUNT_TAG = `【${ACCOUNT_LABEL}】`;
 const STATE_PATH = process.env.ANCHOR_STATE || (ACCOUNT === "__main__"
   ? join(homedir(), "my-assistant/state/codex-anchor-state.json")
   : join(homedir(), "my-assistant/state/codex-anchor-state." + ACCOUNT_SAFE + ".json")); // 测试可指向临时文件，避免污染真实状态
@@ -267,11 +267,11 @@ function levelCard5h(lvl, usedPct, resetSec, weeklyPct, test = false, eta = null
   const tpl = lvl >= 95 ? ["red", "🔴"] : lvl >= 80 ? ["orange", "🟠"] : ["yellow", "🟡"];
   const kind = lvl === PRE_WARN_PP ? "提前哨线" : "告警线";
   const base = `5h 窗口已用 **${usedPct}%**（${fmtT(resetSec * 1000)} 重置，${remainStr(resetSec)}）`;
-  return { header: { template: tpl[0], title: { tag: "plain_text", content: (test ? "【测试】" : "") + `${tpl[1]}⏱ Codex 5h 窗口 · 已用 ${usedPct}%` + ACCOUNT_TAG } }, elements: [{ tag: "markdown", content: `**⏱ 5 小时窗口**（每 5 小时重置）\n${base}\n已越过 **${lvl}%** ${kind}${eta ? `\n⏳ ${eta}` : ""}\n—— 周窗口是另一条线：已用 **${weeklyPct ?? "?"}%**` }] };
+  return { header: { template: tpl[0], title: { tag: "plain_text", content: ACCOUNT_TAG + (test ? "【测试】" : "") + `${tpl[1]}⏱ Codex 5h 窗口 · 已用 ${usedPct}%` } }, elements: [{ tag: "markdown", content: `**⏱ 5 小时窗口**（每 5 小时重置）\n${base}\n已越过 **${lvl}%** ${kind}${eta ? `\n⏳ ${eta}` : ""}\n—— 周窗口是另一条线：已用 **${weeklyPct ?? "?"}%**` }] };
 }
 function levelCardWeek(lvl, usedPct, resetSec, p5, test = false, eta = null) {
   const tpl = lvl >= 90 ? ["red", "🔴"] : lvl >= 75 ? ["orange", "🟠"] : ["yellow", "🟡"];
-  return { header: { template: tpl[0], title: { tag: "plain_text", content: (test ? "【测试】" : "") + `${tpl[1]}📅 Codex 周窗口 · 已用 ${usedPct}%` + ACCOUNT_TAG } }, elements: [{ tag: "markdown", content: `**📅 周窗口**（每周重置一次）\n已用 **${usedPct}%**（${fmtDT(resetSec * 1000)} 重置）\n已越过 **${lvl}%** 告警线${eta ? `\n⏳ ${eta}` : ""}\n—— 5h 窗口是另一条线：已用 ${p5}%` }] };
+  return { header: { template: tpl[0], title: { tag: "plain_text", content: ACCOUNT_TAG + (test ? "【测试】" : "") + `${tpl[1]}📅 Codex 周窗口 · 已用 ${usedPct}%` } }, elements: [{ tag: "markdown", content: `**📅 周窗口**（每周重置一次）\n已用 **${usedPct}%**（${fmtDT(resetSec * 1000)} 重置）\n已越过 **${lvl}%** 告警线${eta ? `\n⏳ ${eta}` : ""}\n—— 5h 窗口是另一条线：已用 ${p5}%` }] };
 }
 // Credits 单位是「积分」，不是美元（2026-10-14 用户定案：500 积分 ≈ 20 美元 → 1 美元 ≈ 25 积分）。
 // 三个单位均用符号：积分 💎 / 美刀 $ / 人民币 ¥（人民币按实时汇率，缓存 12h）。
@@ -353,7 +353,7 @@ function buildStatusCard(rl, snapTs, st, anchored, resetCredits = null, resetCar
     els.push({ tag: "hr" });
     els.push({ tag: "div", text: { tag: "lark_md", content: `**🎫 重置卡到期时间**\n${resetCardList}` } });
   }
-  return { header: { template: p && p.used_percent >= 80 ? "orange" : "green", title: { tag: "plain_text", content: title + ACCOUNT_TAG } }, elements: els };
+  return { header: { template: p && p.used_percent >= 80 ? "orange" : "green", title: { tag: "plain_text", content: ACCOUNT_TAG + title } }, elements: els };
 }
 
 // ---------- opencodex real quota (zero-LLM API source) ----------
@@ -672,7 +672,7 @@ async function maybeAutoAnchor(st, snap) {
 }
 function usageCard(items) {
   return {
-    header: { template: "blue", title: { tag: "plain_text", content: (process.env.USAGE_TEST === "1" ? "【测试】" : "") + (items.length > 1 ? `💳 Codex 额度变动（${items.length} 条）` : items[0].title) + ACCOUNT_TAG } },
+    header: { template: "blue", title: { tag: "plain_text", content: ACCOUNT_TAG + (process.env.USAGE_TEST === "1" ? "【测试】" : "") + (items.length > 1 ? `💳 Codex 额度变动（${items.length} 条）` : items[0].title) } },
     elements: items.map((it) => ({ tag: "markdown", content: `**${it.title}**\n${it.body}` })),
   };
 }
@@ -709,7 +709,7 @@ async function flushUsage(st, fresh) {
 function buildExpiryCard(ec, n) {
   const d = Math.max(0, Math.ceil(ec.daysLeft));
   return {
-    header: { template: "yellow", title: { tag: "plain_text", content: "🎫 Codex 重置卡即将过期" + ACCOUNT_TAG } },
+    header: { template: "yellow", title: { tag: "plain_text", content: ACCOUNT_TAG + "🎫 Codex 重置卡即将过期" } },
     elements: [{ tag: "markdown", content: `最近一张重置卡 **${fmtDSec(ec.exp)} 到期**（${d > 0 ? `还剩 ${d} 天` : "不足 1 天"}）${n != null ? `｜当前剩 ${n} 张` : ""}\n趁没过期先用掉，否则作废。` }],
   };
 }
@@ -840,7 +840,7 @@ async function monitor() {
         st.burnLast = now();
         const minsLeft = (p.resets_at * 1000 - now()) / 6e4;
         const tail = burnTail5h(last.p5, jump, minsLeft, p.resets_at * 1000);
-        card = { header: { template: "orange", title: { tag: "plain_text", content: "⏱🔥 Codex 5h 消耗过快" + ACCOUNT_TAG } }, elements: [{ tag: "markdown", content: `${base}\n近 ${BURN_WINDOW_MIN} 分钟涨 **${jump}%**｜${tail}` }] };
+        card = { header: { template: "orange", title: { tag: "plain_text", content: ACCOUNT_TAG + "⏱🔥 Codex 5h 消耗过快" } }, elements: [{ tag: "markdown", content: `${base}\n近 ${BURN_WINDOW_MIN} 分钟涨 **${jump}%**｜${tail}` }] };
       }
     }
   }
@@ -869,7 +869,7 @@ async function monitor() {
           st.wkBurnLast = now();
           const wDaysLeft = Math.max(0.01, (sw.resets_at * 1000 - now()) / 864e5);
           const wTail = burnTailWeekly(sw.used_percent, wJump, wDaysLeft, sw.resets_at * 1000);
-          card = { header: { template: "orange", title: { tag: "plain_text", content: "📅🔥 Codex 周窗口消耗过快" + ACCOUNT_TAG } }, elements: [{ tag: "markdown", content: wBase + "\n近 3 小时涨 **" + wJump + "%**｜" + wTail }] };
+          card = { header: { template: "orange", title: { tag: "plain_text", content: ACCOUNT_TAG + "📅🔥 Codex 周窗口消耗过快" } }, elements: [{ tag: "markdown", content: wBase + "\n近 3 小时涨 **" + wJump + "%**｜" + wTail }] };
         }
       }
     }
@@ -1015,7 +1015,7 @@ async function listQuotaAccounts() {
   } catch { return ["__main__"]; }
 }
 function stripAcctTag(t) {
-  return String(t || "").replace(/\s*·\s*(土耳其账号|美服账号|[a-z0-9_-]+)\s*$/i, "").trim();
+  return String(t || "").replace(/^(【[^】]*】)\s*/g, "").replace(/\s*·\s*(土耳其|美国|土耳其账号|美服账号|[a-z0-9_-]+)\s*$/i, "").trim();
 }
 function cardKind(card) {
   const t = stripAcctTag(card?.header?.title?.content || "");
@@ -1036,7 +1036,7 @@ function mergeCard(entries) {
   let base = stripAcctTag(first?.header?.title?.content || "");
   base = base.replace(/已用 \d+%/, "").replace(/\s*·\s*$/, "").trim();
   const acctCount = new Set(entries.map((e) => e.acct)).size;
-  const title = `${base} · ${acctCount} 个账号`;
+  const title = `【${acctCount} 个账号】${base}`;
   const els = [];
   const byAcct = new Map();
   for (const e of entries) {
@@ -1046,7 +1046,7 @@ function mergeCard(entries) {
   let i = 0;
   for (const [, grp] of byAcct) {
     if (i++) els.push({ tag: "hr" });
-    els.push({ tag: "markdown", content: `**${grp.label}**` });
+    els.push({ tag: "markdown", content: `**【${grp.label}】**` });
     for (const c of grp.cards) for (const el of (c?.elements || [])) els.push(el);
   }
   return { ...first, header: { ...(first.header || {}), title: { tag: "plain_text", content: title } }, elements: els };
@@ -1105,13 +1105,13 @@ try {
   else if (process.env.LEVEL_TEST === "1") await levelTest();
   else if (mode === "monitor") { if (process.env.ANCHOR_ACCOUNT) await monitor(); else await monitorAll(); }
   else if (process.env.MERGE_TEST === "1") {
-    const a = { header: { template: "orange", title: { tag: "plain_text", content: "🟠⏱ Codex 5h 窗口 · 已用 83% · 土耳其账号" } }, elements: [{ tag: "markdown", content: "AAA body" }] };
-    const b = { header: { template: "yellow", title: { tag: "plain_text", content: "🟡⏱ Codex 5h 窗口 · 已用 76% · 美服账号" } }, elements: [{ tag: "markdown", content: "BBB body" }] };
-    console.log(JSON.stringify(mergeCard([{ acct: "__main__", label: "土耳其账号", card: a }, { acct: "chatgpt-x", label: "美服账号", card: b }]), null, 1));
+    const a = { header: { template: "orange", title: { tag: "plain_text", content: "【土耳其】🟠⏱ Codex 5h 窗口 · 已用 83%" } }, elements: [{ tag: "markdown", content: "AAA body" }] };
+    const b = { header: { template: "yellow", title: { tag: "plain_text", content: "【美国】🟡⏱ Codex 5h 窗口 · 已用 76%" } }, elements: [{ tag: "markdown", content: "BBB body" }] };
+    console.log(JSON.stringify(mergeCard([{ acct: "__main__", label: "土耳其", card: a }, { acct: "chatgpt-x", label: "美国", card: b }]), null, 1));
     process.env.ANCHOR_DRY_SEND = "1";
     await flushOutbox([
-      { channel: "alert", acct: "__main__", label: "土耳其账号", card: a },
-      { channel: "alert", acct: "chatgpt-1797348034345", label: "美服账号", card: b },
+      { channel: "alert", acct: "__main__", label: "土耳其", card: a },
+      { channel: "alert", acct: "chatgpt-1797348034345", label: "美国", card: b },
     ]);
   }
   else { console.error("usage: codex-anchor.mjs monitor"); process.exit(2); }
