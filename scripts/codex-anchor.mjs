@@ -209,7 +209,7 @@ async function sendAlert(card) { // 余量/燃烧过快 → 告警群
 }
 async function sendFailureCard(text) {
   try {
-    await sendAlert({ header: { template: "red", title: { tag: "plain_text", content: "🚨 Codex 锚定脚本失败" } }, elements: [{ tag: "markdown", content: esc(text) }] });
+    await sendAlert({ header: { template: "red", title: { tag: "plain_text", content: ACCOUNT_TAG + "🚨 Codex 锚定脚本失败" } }, elements: [{ tag: "markdown", content: esc(text) }] });
   } catch (e) { log("failure card also failed:", e.message); }
 }
 
@@ -478,7 +478,7 @@ async function maybeAutoConsume(st, snap, rcs) {
       saveState(st);
       try {
         await sendPush({
-          header: { template: "yellow", title: { tag: "plain_text", content: "🎫 重置卡到期前兑不了" } },
+          header: { template: "yellow", title: { tag: "plain_text", content: ACCOUNT_TAG + "🎫 重置卡到期前兑不了" } },
           elements: [{ tag: "markdown", content: `最近一张卡 **${fmtDSec(ec.exp)} 到期**，但**现在用不掉**：窗口里没有消耗可重置（5h ${p5}%｜周 ${pw}%）。\n\n重置卡的作用是把「已用额度」清零，没用掉额度时它无处可用。\n我会每 10 分钟重试一次，直到到期；期间只要产生消耗就会自动兑现。` }],
         });
         log("auto-consume: warned nothing_to_reset");
@@ -500,7 +500,7 @@ async function maybeAutoConsume(st, snap, rcs) {
   }
   try {
     await sendPush({
-      header: { template: res.ok ? "green" : "red", title: { tag: "plain_text", content: res.ok ? "🔄 重置卡已自动使用（到期前 1 小时）" : "🚨 重置卡自动使用失败" } },
+      header: { template: res.ok ? "green" : "red", title: { tag: "plain_text", content: ACCOUNT_TAG + (res.ok ? "🔄 重置卡已自动使用（到期前 1 小时）" : "🚨 重置卡自动使用失败") } },
       elements: [{ tag: "markdown", content: res.ok
         ? `到期前 ${mins} 分钟自动兑现成功\n兑现前：5h 窗口 ${p5}%｜周窗口 ${pw}%\n回执：\`${JSON.stringify(res.body).slice(0, 140)}\``
         : `到期前自动兑现失败（${res.status ?? "-"}）：${JSON.stringify(res.body ?? res.error).slice(0, 180)}\n卡还在，需要手动处理。` }],
@@ -909,7 +909,7 @@ async function creditTest() {
   const sc = buildStatusCard(rl, now(), st, true, 2);
   sc.header.title.content = "【测试】" + sc.header.title.content;
   await sendAlert(sc); log("test sent:", sc.header.title.content, "| \u6c47\u7387", USD_CNY.toFixed(4));
-  const cc = { header: { template: "red", title: { tag: "plain_text", content: "【测试】💳 Codex 积分被消耗" } }, elements: [{ tag: "markdown", content: `消耗 **${CREDIT_SYM} ${d.toFixed(2)}**（${fmtMoney(d)}）｜余额 **${CREDIT_SYM} ${cr.toFixed(2)}**（${fmtMoney(cr)}）` }] };
+  const cc = { header: { template: "red", title: { tag: "plain_text", content: ACCOUNT_TAG + "【测试】💳 Codex 积分被消耗" } }, elements: [{ tag: "markdown", content: `消耗 **${CREDIT_SYM} ${d.toFixed(2)}**（${fmtMoney(d)}）｜余额 **${CREDIT_SYM} ${cr.toFixed(2)}**（${fmtMoney(cr)}）` }] };
   await sendAlert(cc); log("test sent:", cc.header.title.content);
 }
 
@@ -920,14 +920,14 @@ async function burnedTest() {
   const ml = Number(process.env.BURN_TEST_MINSLEFT || 200);
   const reset5 = now() + ml * 6e4;
   const base5 = `5h 窗口已用 **${u5}%**（${fmtT(reset5)} 重置，${remainStr(Math.floor(reset5 / 1000))}）`;
-  const c5 = { header: { template: "orange", title: { tag: "plain_text", content: "【测试】⏱🔥 Codex 5h 消耗过快" } }, elements: [{ tag: "markdown", content: `${base5}\n近 ${BURN_WINDOW_MIN} 分钟涨 **${j5}%**｜${burnTail5h(u5, j5, ml, reset5)}` }] };
+  const c5 = { header: { template: "orange", title: { tag: "plain_text", content: ACCOUNT_TAG + "【测试】⏱🔥 Codex 5h 消耗过快" } }, elements: [{ tag: "markdown", content: `${base5}\n近 ${BURN_WINDOW_MIN} 分钟涨 **${j5}%**｜${burnTail5h(u5, j5, ml, reset5)}` }] };
   await sendAlert(c5); log("alert sent(test):", c5.header.title.content);
 
   const uw = Number(process.env.BURN_TEST_WUSED || 21);
   const jw = Number(process.env.BURN_TEST_WJUMP || 12);
   const dl = Number(process.env.BURN_TEST_WDAYSLEFT || 5.27);
   const resetw = now() + dl * 864e5;
-  const cw = { header: { template: "orange", title: { tag: "plain_text", content: "【测试】📅🔥 Codex 周窗口消耗过快" } }, elements: [{ tag: "markdown", content: `周窗口已用 **${uw}%**（${fmtDT(resetw)} 重置）\n近 3 小时涨 **${jw}%**｜${burnTailWeekly(uw, jw, dl, resetw)}` }] };
+  const cw = { header: { template: "orange", title: { tag: "plain_text", content: ACCOUNT_TAG + "【测试】📅🔥 Codex 周窗口消耗过快" } }, elements: [{ tag: "markdown", content: `周窗口已用 **${uw}%**（${fmtDT(resetw)} 重置）\n近 3 小时涨 **${jw}%**｜${burnTailWeekly(uw, jw, dl, resetw)}` }] };
   await sendAlert(cw); log("alert sent(test):", cw.header.title.content);
 }
 
@@ -1036,7 +1036,8 @@ function mergeCard(entries) {
   let base = stripAcctTag(first?.header?.title?.content || "");
   base = base.replace(/已用 \d+%/, "").replace(/\s*·\s*$/, "").trim();
   const acctCount = new Set(entries.map((e) => e.acct)).size;
-  const title = `【${acctCount} 个账号】${base}`;
+  const names = [...new Set(entries.map((e) => `【${e.label}】`))].join("");
+  const title = `${names}${base}`;
   const els = [];
   const byAcct = new Map();
   for (const e of entries) {
