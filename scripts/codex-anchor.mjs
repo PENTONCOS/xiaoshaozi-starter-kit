@@ -169,9 +169,12 @@ function markBackgroundCall(model, caller) {
   } catch { /* marker is best-effort; never break the probe */ }
 }
 function probeModel() {
-  if (ACCOUNT === "__main__") return PROBE_MODEL;
+  // 2026-12-17 修复：__main__ 也要带账号命名空间。
+  // 之前用裸 "openai/gpt-6.1-sol" 会被 relay 路由到「当前激活账号」（12-15 加美国号后变成 pbbec54），
+  // 导致土耳其的补锚探针实际打在美国账号上：土耳其窗口一直空闲、每 90 分钟重复探测+发卡。
   const bare = PROBE_MODEL.includes("/") ? PROBE_MODEL.slice(PROBE_MODEL.indexOf("/") + 1) : PROBE_MODEL;
-  return ACCOUNT_NAMESPACE ? `${ACCOUNT_NAMESPACE}/${bare}` : PROBE_MODEL;
+  const ns = ACCOUNT === "__main__" ? "main" : ACCOUNT_NAMESPACE;
+  return ns ? `${ns}/${bare}` : PROBE_MODEL;
 }
 function probeOnce() {
   const model = probeModel();
@@ -667,8 +670,18 @@ async function maybeAutoAnchor(st, snap) {
   st.lastAutoProbe = now(); st.autoProbeDay = { date: today, count: cnt + 1 }; st.idleFirstSeen = null; saveState(st);
   log(`auto-anchor: idle confirmed, probing (${cnt + 1}/${AUTO_PROBE_MAX_PER_DAY})...`);
   const ok = await probeWithRetry();
-  log(ok ? "auto-anchor: probe done, window claimed" : "auto-anchor: probe failed");
-  return ok;
+  if (ok) {
+    // 校验探针真的打在当前账号上：探针返回成功但窗口仍空闲 → 请求被路由到别的账号，不能发「已锚定」卡
+    const fresh = await fetchOcxQuota(true, true);
+    if (fresh && fresh.rl?.primary && windowIdle(fresh)) {
+      log("auto-anchor: probe ok but window still idle (routed to another account?); not claiming/card");
+      return false;
+    }
+    log("auto-anchor: probe done, window claimed");
+    return true;
+  }
+  log("auto-anchor: probe failed");
+  return false;
 }
 function usageCard(items) {
   return {
