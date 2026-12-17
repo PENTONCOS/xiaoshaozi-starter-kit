@@ -160,7 +160,7 @@ function readSnapshot() {
 
 // ---------- probe ----------
 // 探针是后台调用（不是部署工作流量）：发请求前打标记，供 codex-usage-stat 统计时剔除。
-const PROBE_MODEL = "openai/gpt-6.1-sol";
+const PROBE_MODEL = "openai/gpt-6.1-terra"; // 2026-12-17 用户定：探针统一用 terra
 const BACKGROUND_CALLS = process.env.OCX_USAGE_BACKGROUND || join(homedir(), ".opencodex", "background-calls.jsonl");
 function markBackgroundCall(model, caller) {
   try {
