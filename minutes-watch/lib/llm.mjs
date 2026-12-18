@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import { OPENCLAW_CONFIG, readJson } from './config.mjs';
 
 const DEFAULT_PROVIDER = 'aistarfish';
-const DEFAULT_MODEL = 'deepseek-v4.1-flash-1017';
+const DEFAULT_MODEL = 'deepseek-v4.1-flash-1214';
 
 export function resolveModel(name) {
   const oc = readJson(OPENCLAW_CONFIG, {}) || {};
