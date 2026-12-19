@@ -19,7 +19,7 @@
 
 import { readdirSync, statSync, readFileSync, writeFileSync, appendFileSync, existsSync, mkdirSync, unlinkSync } from "node:fs";
 import { join, dirname } from "node:path";
-import { spawnSync } from "node:child_process";
+import { spawnSync, spawn } from "node:child_process";
 import { homedir, tmpdir } from "node:os";
 import { getSender } from "/Users/cospeyton/notify/feishu-notify.mjs";
 
@@ -1089,21 +1089,31 @@ async function flushOutbox(entries) {
 }
 async function monitorAll() {
   const accts = await listQuotaAccounts();
-  const collectFile = join(tmpdir(), `codex-anchor-collect-${process.pid}.jsonl`);
-  try { writeFileSync(collectFile, ""); } catch { /* best-effort */ }
-  for (const a of accts) {
-    const r = spawnSync(process.execPath, [process.argv[1], "monitor"], {
+  // 2026-12-19 用户定「一起补锚」：各账号子进程并发跑，同一 tick 内各自判定空闲并补锚，
+  // 这样两个号会在同一轮锚定（卡也会被合并成【土耳其】【美国】一张）。
+  const runChild = (a) => new Promise((resolve) => {
+    const collectFile = join(tmpdir(), `codex-anchor-collect-${process.pid}-${String(a).replace(/[^a-zA-Z0-9_-]/g, "_")}.jsonl`);
+    try { writeFileSync(collectFile, ""); } catch { /* best-effort */ }
+    const child = spawn(process.execPath, [process.argv[1], "monitor"], {
       env: { ...process.env, ANCHOR_ACCOUNT: a, ANCHOR_COLLECT: "1", ANCHOR_COLLECT_FILE: collectFile },
-      encoding: "utf8",
-      timeout: 300000,
+      stdio: ["ignore", "pipe", "pipe"],
     });
-    if (r.stdout) process.stdout.write(r.stdout);
-    if (r.stderr) process.stderr.write(r.stderr);
-    if (r.error) console.error("[codex-anchor] child failed for", a, r.error.message);
-  }
+    if (child.stdout) child.stdout.on("data", (d) => process.stdout.write(d));
+    if (child.stderr) child.stderr.on("data", (d) => process.stderr.write(d));
+    const timer = setTimeout(() => {
+      try { child.kill("SIGKILL"); } catch { /* ignore */ }
+      console.error("[codex-anchor] child timeout for", a);
+    }, 300000);
+    const done = () => { clearTimeout(timer); resolve(collectFile); };
+    child.on("close", (code, sig) => { if (code !== 0) console.error("[codex-anchor] child exit", a, code, sig || ""); done(); });
+    child.on("error", (e) => { console.error("[codex-anchor] child failed for", a, e.message); done(); });
+  });
+  const files = await Promise.all(accts.map(runChild));
   let entries = [];
-  try { entries = readFileSync(collectFile, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)); } catch { /* none */ }
-  try { unlinkSync(collectFile); } catch { /* ignore */ }
+  for (const cf of files) {
+    try { entries.push(...readFileSync(cf, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l))); } catch { /* none */ }
+    try { unlinkSync(cf); } catch { /* ignore */ }
+  }
   if (entries.length) await flushOutbox(entries);
 }
 
