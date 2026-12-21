@@ -38,6 +38,35 @@ PRESPLIT_CLUSTERS = 16  # 过度切分只为拿语音段边界，此处标签无
 MIN_EMB_SEC = 0.4       # 短于此的片段不做声纹，最后按时间就近归并
 MIN_SHARE = 0.15        # 最小说话人占比，低于此的 k 判为过切
 K_DELTA = 0.02          # 从人数最少开始试时，silhouette 允许比最优值低多少
+MERGE_COS = 0.70        # 自动模式下，两簇未中心化质心余弦超过此值就合并（同人被切成两半）
+
+
+def merge_similar(E, lab, merge_cos=MERGE_COS):
+    """把未中心化质心余弦 > merge_cos 的簇合并（同人过切）。返回 (新标签, 合并次数, 最高余弦)。"""
+    lab = np.asarray(lab).copy()
+    merged = 0
+    top = -1.0
+    while True:
+        ids = sorted(set(lab.tolist()))
+        if len(ids) < 2:
+            break
+        M = []
+        for c in ids:
+            v = E[lab == c].mean(0)
+            M.append(v / max(1e-9, float(np.linalg.norm(v))))
+        best = (-1.0, None, None)
+        for i in range(len(ids)):
+            for j in range(i + 1, len(ids)):
+                c = float(M[i] @ M[j])
+                if c > best[0]:
+                    best = (c, ids[i], ids[j])
+        top = max(top, best[0])
+        if best[0] <= merge_cos:
+            break
+        a, b = best[1], best[2]
+        lab[lab == b] = a
+        merged += 1
+    return lab, merged, top
 
 
 def ensure_wav16k(path):
@@ -266,6 +295,7 @@ def main():
     ap.add_argument("--max-k", type=int, default=8)
     ap.add_argument("--min-share", type=float, default=MIN_SHARE)
     ap.add_argument("--k-delta", type=float, default=K_DELTA, help="从少到多试人数时 silhouette 允许的让步幅度")
+    ap.add_argument("--merge-cos", type=float, default=MERGE_COS, help="自动模式下未中心化簇质心余弦超过此值就合并（同人过切），0=关闭")
     ap.add_argument("--threads", type=int, default=2)
     a = ap.parse_args()
 
@@ -300,6 +330,13 @@ def main():
                    "minShare": round(float(min(np.bincount(lab, weights=dur) / dur.sum())), 4), "ok": True}]
     else:
         k, lab, detail, reason = auto_k(E, dur, kmax=a.max_k, min_share=a.min_share, k_delta=a.k_delta)
+        if a.merge_cos > 0 and k > 1:
+            lab2, nmerged, top = merge_similar(E, lab, a.merge_cos)
+            if nmerged:
+                k2 = len(set(lab2.tolist()))
+                print(f"  merge: {nmerged} cluster(s) merged by centroid cos (top {top:+.3f} > {a.merge_cos}); k {k} -> {k2}", flush=True)
+                k, lab = k2, lab2
+                reason += f"; merged k={k} (centroid cos {top:+.3f})"
         print(f"  chosen: {reason}", flush=True)
     sc = next((d["silhouette"] for d in detail if d["k"] == k), None)
     print(f"speakers {k}  silhouette={sc}  auto={'yes' if a.speakers <= 0 else 'no'}", flush=True)

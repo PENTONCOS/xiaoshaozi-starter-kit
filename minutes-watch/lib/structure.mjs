@@ -5,12 +5,14 @@ import { chat, extractJson, chunkSegments, fmtTs } from './llm.mjs';
 
 export const SCHEMA_HINT = `{
   "title": "会议主题（不超过30字）",
+  "meeting_type": "周会 | 项目评审 | 1v1 | 访谈 | 其他",
   "tldr": ["一句话结论1", "一句话结论2（最多3条，每条≤60字）"],
   "keywords": ["关键词，最多8个"],
   "decisions": [{"text":"已达成的明确决议","owner":"负责方或空字符串","note":"补充或空字符串"}],
   "actions": [{"action":"具体要做的事","owner":"负责人，听不出来就写空字符串","due":"时间约定，没有就写空字符串"}],
-  "topics": [{"title":"议题名","points":["该议题下的关键论点、数据、结论，每条≤80字"]}],
+  "topics": [{"title":"议题名","stage":"背景 | 问题 | 讨论 | 结论 | 行动","points":["该议题下的关键论点、数据、结论，每条≤80字"]}],
   "risks": ["风险、未决问题、遗留卡点"],
+  "review_notes": ["需人工回看：未识别的说话人 / 存疑术语 / 可疑数字，没有就留空数组"],
   "audioQuality": "clear | noisy | partial（对转录质量的判断）"
 }`;
 
@@ -23,6 +25,8 @@ const SYSTEM = `你是会议纪要结构化引擎。任务：从一份会议逐�
 4. 说话人只有 S0/S1 这样的编号时，owner 字段写编号（如 "S3"），不要编造真人姓名。
 5. 逐字稿是语音识别产物，可能有错别字（如专有名词识别错误）。遇到明显识别错误，按上下文纠正；不确定就保留原词。
 6. 如果这一段没有决议/待办/风险，对应数组给空数组 []，不要硬凑。
+7. meeting_type 按会议性质选一个；topics 每个议题必须给 stage（背景/问题/讨论/结论/行动）。
+8. review_notes 只写需要人回头看的点（说话人没认出、术语存疑、数字可能有误），没有就空数组。
 
 JSON 结构：
 ${SCHEMA_HINT}`;
@@ -67,7 +71,11 @@ function mergeParts(parts, meta) {
   const topics = uniq(parts.flatMap((p) => p.topics || []), (t) => t.title);
   const tldr = parts.find((p) => p.tldr?.length)?.tldr?.slice(0, 3) || [];
   const title = parts.map((p) => p.title).filter(Boolean).sort((a, b) => b.length - a.length)[0] || meta.title || '会议纪要';
-  return { title, tldr, keywords, decisions, actions, topics, risks };
+  const reviewNotes = uniq(parts.flatMap((p) => p.review_notes || []), (r) => r);
+  const typeCount = {};
+  for (const p of parts) if (p.meeting_type) typeCount[p.meeting_type] = (typeCount[p.meeting_type] || 0) + 1;
+  const meetingType = Object.entries(typeCount).sort((a, b) => b[1] - a[1])[0]?.[0] || '其他';
+  return { title, meeting_type: meetingType, tldr, keywords, decisions, actions, topics, risks, review_notes: reviewNotes };
 }
 
 /** 主入口：segments → data.json 内容 */

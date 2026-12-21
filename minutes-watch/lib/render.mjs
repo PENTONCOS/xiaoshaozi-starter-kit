@@ -113,6 +113,7 @@ export function toMarkdown(m) {
   out.push('');
   const meta = [];
   if (m.date) meta.push(`- **时间**：${m.date}${m.duration ? `，时长 ${m.duration}` : ''}`);
+  if (m.meeting_type) meta.push(`- **会议类型**：${m.meeting_type}`);
   if (m.attendees?.length) meta.push(`- **参会**：${m.attendees.join('、')}`);
   if (m.sourceUrl) meta.push(`- **妙记**：${m.sourceUrl}`);
   if (m.minuteToken) meta.push(`- **minute_token**：\`${m.minuteToken}\``);
@@ -159,11 +160,18 @@ export function toMarkdown(m) {
     out.push('## 议题讨论');
     out.push('');
     for (const t of m.topics) {
-      out.push(`### ${t.title}`);
+      out.push(`### ${t.stage ? `【${t.stage}】` : ''}${t.title}`);
       out.push('');
       for (const p of t.points || []) out.push(`- ${p}`);
       out.push('');
     }
+  }
+
+  if (m.review_notes?.length) {
+    out.push('## 复核提示');
+    out.push('');
+    for (const r of m.review_notes) out.push(`- ${r}`);
+    out.push('');
   }
 
   if (m.risks?.length) {
@@ -234,6 +242,7 @@ export function toCard(m, opts = {}) {
   // 统计条：一眼看出这场会的"体量"
   const stats = [];
   if (m.topics?.length) stats.push(tag(`议题 ${m.topics.length}`, 'blue'));
+  if (m.meeting_type) stats.push(tag(m.meeting_type, 'purple'));
   if (m.decisions?.length) stats.push(tag(`决议 ${m.decisions.length}`, 'green'));
   if (m.actions?.length) stats.push(tag(`待办 ${m.actions.length}`, 'orange'));
   if (m.risks?.length) stats.push(tag(`未决 ${m.risks.length}`, 'red'));
@@ -305,9 +314,15 @@ export function toCard(m, opts = {}) {
     els.push(sectionTitle('🗂 议题讨论'));
     const blocks = m.topics.map((t) => {
       const points = (t.points || []).map((p) => `· ${esc(p)}`).join('\n');
-      return `**${esc(t.title)}**\n${points}`;
+      return `**${t.stage ? `【${t.stage}】` : ''}${esc(t.title)}**\n${points}`;
     });
     els.push(mdBlock(blocks.join('\n\n')));
+  }
+
+  if (m.review_notes?.length) {
+    els.push(hr());
+    els.push(sectionTitle('🔍 复核提示'));
+    els.push(mdBlock(m.review_notes.slice(0, 8).map((r) => `· ${esc(r)}`).join('\n')));
   }
 
   if (m.risks?.length) {
