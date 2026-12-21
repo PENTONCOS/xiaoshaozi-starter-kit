@@ -148,10 +148,10 @@ export function toMarkdown(m) {
   if (m.actions?.length) {
     out.push('## 待办');
     out.push('');
-    out.push('| # | 事项 | 负责人 | 时间 | 状态 |');
-    out.push('|---|---|---|---|---|');
+    out.push('| # | 事项 | 负责人 | 时间 | 交付物 | 状态 |');
+    out.push('|---|---|---|---|---|---|');
     m.actions.forEach((a, i) => {
-      out.push(`| ${i + 1} | ${actionText(a) || 'TBD'} | ${a.owner || 'TBD'} | ${a.due || 'TBD'} | ${a.status || 'open'} |`);
+      out.push(`| ${i + 1} | ${actionText(a) || 'TBD'} | ${a.owner || 'TBD'} | ${a.due || 'TBD'} | ${a.deliverable || '—'} | ${a.status || 'open'} |`);
     });
     out.push('');
   }
@@ -303,8 +303,9 @@ export function toCard(m, opts = {}) {
       const what = actionText(a) || 'TBD';
       const who = a.owner? `**${esc(a.owner)}**`: '**TBD**';
       const due = a.due? `　⏳ ${esc(a.due)}`: '';
+      const del = a.deliverable ? `　📦 ${esc(a.deliverable)}` : '';
       // 状态标签放行尾（11-03 版式），不挡在事项前面
-      return `**${i + 1}.** ${esc(what)}\n${who}${due}　${statusTag(a.status)}`;
+      return `**${i + 1}.** ${esc(what)}\n${who}${due}${del}　${statusTag(a.status)}`;
     });
     els.push(mdBlock(lines.join('\n')));
   }

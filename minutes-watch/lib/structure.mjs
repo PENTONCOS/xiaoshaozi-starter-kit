@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { chat, extractJson, chunkSegments, fmtTs } from './llm.mjs';
+import { pickTemplate, templatePrompt } from './templates.mjs';
 
 export const SCHEMA_HINT = `{
   "title": "会议主题（不超过30字）",
@@ -9,7 +10,7 @@ export const SCHEMA_HINT = `{
   "tldr": ["一句话结论1", "一句话结论2（最多3条，每条≤60字）"],
   "keywords": ["关键词，最多8个"],
   "decisions": [{"text":"已达成的明确决议","owner":"负责方或空字符串","note":"补充或空字符串"}],
-  "actions": [{"action":"具体要做的事","owner":"负责人，听不出来就写空字符串","due":"时间约定，没有就写空字符串"}],
+  "actions": [{"action":"具体要做的事","owner":"负责人，听不出来就写空字符串","due":"时间约定，没有就写空字符串","deliverable":"交付物，没有就写空字符串"}],
   "topics": [{"title":"议题名","stage":"背景 | 问题 | 讨论 | 结论 | 行动","points":["该议题下的关键论点、数据、结论，每条≤80字"]}],
   "risks": ["风险、未决问题、遗留卡点"],
   "review_notes": ["需人工回看：未识别的说话人 / 存疑术语 / 可疑数字，没有就留空数组"],
@@ -29,7 +30,8 @@ const SYSTEM = `你是会议纪要结构化引擎。任务：从一份会议逐�
 8. review_notes 只写需要人回头看的点（说话人没认出、术语存疑、数字可能有误），没有就空数组。
 
 JSON 结构：
-${SCHEMA_HINT}`;
+${SCHEMA_HINT}
+模板提示见用户消息末尾。`;
 
 function segLines(segments) {
   return segments.map((s) => `[${fmtTs(s.start)}] ${s.speaker || 'S?'}: ${s.text}`);
@@ -45,6 +47,8 @@ async function extractChunk(lines, idx, total, meta) {
     '',
     '--- 逐字稿 ---',
     ...lines,
+    '',
+    templatePrompt(pickTemplate(meta.meetingType || meta.title)),
   ].filter(Boolean).join('\n');
 
   const r = await chat({ system: SYSTEM, user, model: meta.model, temperature: 0.1 });
