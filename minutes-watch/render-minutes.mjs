@@ -41,6 +41,20 @@ if (chatId && !rest.includes('--force')) {
       process.exit(1);
     }
   }
+  // 可选 QA 门（MESA 8 类错误）：--qa 或 QA_MINUTES=1 时启用；warn 不拦，fail 拦。
+  if (rest.includes('--qa') || process.env.QA_MINUTES === '1') {
+    try {
+      const out = execFileSync(process.execPath, [path.join(here, 'qa-minutes.mjs'), dataPath], { encoding: 'utf8' });
+      console.log(out.trim());
+      if (/verdict=fail/.test(out)) {
+        console.error('\n✗ QA 判定 fail → 已阻止发送（加 --force 可跳过）');
+        process.exit(1);
+      }
+    } catch (e) {
+      console.error('QA 脚本出错:', e.message);
+      process.exit(1);
+    }
+  }
 }
 
 const m = JSON.parse(fs.readFileSync(dataPath, 'utf8'));
