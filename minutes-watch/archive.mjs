@@ -95,6 +95,8 @@ function archiveOne(base) {
     files: fs.readdirSync(dest),
   };
   fs.writeFileSync(path.join(dest, 'meta.json'), JSON.stringify(meta, null, 2), 'utf8');
+  // 归档后：.eres.npz / .diar.json 在归档目录里（render 的自动归档还带着），
+  // 但 KEEP 不含 .eres.npz，所以它留在 meetings/ 根目录 —— 让 auto-enroll-gate 两边都能找到
   console.log(`archived ${base} -> ${path.relative(os.homedir(), dest)}  (${moved.length} files)`);
   return meta;
 }

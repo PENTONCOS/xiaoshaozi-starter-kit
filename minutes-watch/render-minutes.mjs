@@ -9,6 +9,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import os from 'node:os';
 import { toMarkdown, toCard, toCards } from './lib/render.mjs';
 import { sendApp } from './lib/config.mjs';
 import { tenantToken, http } from './lib/feishu.mjs';
@@ -121,6 +122,19 @@ if (doArchive && sent) {
     process.stdout.write(out);
   } catch (e) {
     console.error('[archive] 失败，产物保留在原位：', e.message);
+  }
+  // 声纹自动入库判定（2026-12-23 固化，standing requirement 2026-11-19）
+  // 门槛全过用 --apply 自动登记；不过只打印，不阻断发送。
+  try {
+    const out2 = execFileSync(path.join(os.homedir(), '.local/venvs/sv/bin/python'), [path.join(here, 'auto-enroll-gate.py'), slug, '--apply'], {
+      encoding: 'utf8', cwd: here,
+    });
+    console.log(out2.trim());
+  } catch (e) {
+    // gate 返回 rc=1 且带 FAIL 表时，把 stdout 打出来（execFileSync 的 error 里带 stdout）
+    const so = (e.stdout ? String(e.stdout) : '').trim();
+    if (so) console.log(so);
+    console.log('[voiceprint gate] ' + (so ? '门槛未过（不入库，不影响交付）' : '出错（不影响交付）: ' + String(e.message || e).slice(0, 200)));
   }
 }
 
