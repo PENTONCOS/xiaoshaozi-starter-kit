@@ -51,7 +51,7 @@
       "note": "20:26 S0：把单药的十分常见的？20:30 S1（未识别）：对对对，放在库里，放到那个个案界面；21:05 S1（未识别）：不是多少个啊就是所有的呀"
     },
     {
-      "text": "池子按联合方案里的每个药分 tab 展示",
+      "text": "池子按联合方案里的每个药分 tab 展示（这边是紫杉醇，这边是卡铂）",
       "time": "22:11",
       "note": "22:11 S1（未识别）：如果是联合，那就这边是紫杉醇，这边是卡铂"
     },
@@ -61,7 +61,7 @@
       "note": "22:32 S0：先列在上面，选的时候去重嘛，我理解的是；22:36 S1（未识别）：因为医生选的时候他也会考虑嘛"
     },
     {
-      "text": "这个口径先在医学这边落地试跑，不下定义、暂不往群里发",
+      "text": "群里先别发，这个口径先在医学这边落地，上上周就想定了",
       "time": "22:53",
       "note": "22:53 S1（未识别）：群里先别发了哈，……上上周我其实就想定的"
     },
@@ -161,5 +161,10 @@
   "transcriptPath": "/Users/cospeyton/sisyphus-output/meetings/20261223-meeting.transcript.txt",
   "sourceUrl": "https://hpa2upin97.feishu.cn/minutes/obcny9d88y97pp5849pt99jj",
   "minuteToken": "obcny9d88y97pp5849pt99jj",
-  "ignoredDecisions": []
+  "ignoredDecisions": [
+    {
+      "time": "01:15",
+      "reason": "S1（未识别）在问「DR 是什么」，属提问不是决定；紧接着 S0 解释了 DRA 是映射标准术语"
+    }
+  ]
 }
