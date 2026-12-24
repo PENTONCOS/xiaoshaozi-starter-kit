@@ -1076,6 +1076,31 @@ async function flushOutbox(entries) {
     const acctsInGroup = new Set(list.map((e) => e.acct));
     const merge = list.length > 1 && acctsInGroup.size > 1;
     if (merge) {
+      if (list.length > 4) {
+        // 4 个号以上：按账号切成多张卡，每张 ≤4 个小节，标题带 (1/2)
+        const merged = mergeCard(list);
+        const byAcct = new Map();
+        for (const e of list) {
+          if (!byAcct.has(e.acct)) byAcct.set(e.acct, { label: e.label, cards: [] });
+          byAcct.get(e.acct).cards.push(e.card);
+        }
+        const grps = [...byAcct.values()];
+        const perCard = 4;
+        for (let i = 0; i < grps.length; i += perCard) {
+          const slice = grps.slice(i, i + perCard);
+          const els = [];
+          let n = 0;
+          for (const g of slice) {
+            if (n++) els.push({ tag: "hr" });
+            els.push({ tag: "markdown", content: `**【${g.label}】**` });
+            for (const c of g.cards) for (const el of (c?.elements || [])) els.push(el);
+          }
+          const c = { ...merged, header: { ...merged.header, title: { tag: "plain_text", content: `${merged.header.title.content}（${Math.floor(i / perCard) + 1}/${Math.ceil(grps.length / perCard)}）` } }, elements: els };
+          if (list[0].channel === "alert") await sendAlert(c); else await sendPush(c);
+          log("merged card sent (chunked):", c.header.title.content || "");
+        }
+        continue;
+      }
       const card = mergeCard(list);
       if (list[0].channel === "alert") await sendAlert(card); else await sendPush(card);
       log("merged card sent:", card.header?.title?.content || "");
