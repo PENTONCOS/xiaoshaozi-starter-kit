@@ -37,7 +37,7 @@ function accountNamespaceOf(accountId) {
 }
 const ACCOUNT_NAMESPACE = ACCOUNT === "__main__" ? null : accountNamespaceOf(ACCOUNT);
 // 账号称呼（2026-12-15 用户定）：土耳其账号（每月 12 日续费）/ 美服账号（每月 15 日续费）
-const ACCOUNT_LABELS = { "__main__": "土耳其", "chatgpt-1797348034345": "美国" }; // 2026-12-16 用户定：只保留 土耳其/美国，放标题最前面
+const ACCOUNT_LABELS = { "__main__": "土耳其", "chatgpt-1797348034345": "美国", "chatgpt-1798093328380": "质保号" }; // 2026-12-16 用户定：只保留 土耳其/美国，放标题最前面；2026-12-24 新号（12.24 开始质保 25 天）称「质保号」
 const ACCOUNT_LABEL = ACCOUNT_LABELS[ACCOUNT] || (ACCOUNT === "__main__" ? "土耳其" : (ACCOUNT_NAMESPACE || ACCOUNT.slice(0, 14)));
 const ACCOUNT_TAG = `【${ACCOUNT_LABEL}】`;
 const STATE_PATH = process.env.ANCHOR_STATE || (ACCOUNT === "__main__"
