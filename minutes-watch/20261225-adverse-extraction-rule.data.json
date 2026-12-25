@@ -142,7 +142,7 @@
     "技术上没有拍板分层，明确写了「现在就按百分率排、原始数据全留、后面再改」。"
   ],
   "caveat": "逐字稿来自本地 ASR（faster-whisper medium，16k，5 分 18 秒），说话人来自本地 diarize（2 人，自动定人数）。声纹（centered-eres-v1，阈值 0.35、领先 0.12）：S0 → 疏桐 0.451（次高 恨少 0.122）、S1 → 恨少 0.538（次高 森聪 0.119）均过线；疏桐在本场 0.451。专有名词按听感记录，存疑处标问号：黑框警告、ADC、炎毒性?（疑为 黏膜炎/皮炎）、尖尖肺炎?（疑为 间质性肺炎）、症状机?（疑为 症状池）、分层、发生 率（转录作 发展率/发热率）。",
-  "transcriptPath": "/Users/cospeyton/sisyphus-output/meetings/20261225-adverse-extraction-rule/20261225-adverse-extraction-rule.speakers.txt",
+  "transcriptPath": "/Users/cospeyton/sisyphus-output/meetings/20261225-adverse-extraction-rule/20261225-adverse-extraction-rule.transcript.txt",
   "sourceUrl": "",
   "minuteToken": "",
   "ignoredDecisions": [
