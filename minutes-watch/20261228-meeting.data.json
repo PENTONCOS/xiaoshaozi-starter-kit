@@ -238,7 +238,7 @@
     "技术上当天唯一落地的动作：去重窗口改 21 天，医学每周维护一批。"
   ],
   "caveat": "逐字稿来自妙记原生转录（380 段，5 位发言人，51 分 30 秒）。声纹（centered-eres-v1，阈值 0.35、领先 0.12）：金桔 0.592、森聪 0.556、恨少 0.639 过线；S0 最高候选 元化 0.210 未过线、S3 最高候选 金桔 0.318（已在 S1，撞名）未过线，正文写「S0（未识别）」「S3（未识别）」。专有名词按听感记录，存疑处标问号：CTCAE（转录作 CCTC / CPCA / CDC / TCAE / CPC1 / CBCAE）、MedDRA（转录作 MedDraw / Medra）、ePro、AE、五要素、282 条、37 个、疼痛、皮疹、嗜睡、双向呼叫、绩效。人名按听感：罗老师、王院长、王月、桂爷、许然、静姐、周老师、芬芬、婉子、文华/王华。",
-  "transcriptPath": "/Users/cospeyton/sisyphus-output/meetings/20261228-meeting.speakers.txt",
+  "transcriptPath": "/Users/cospeyton/sisyphus-output/meetings/20261228-meeting.transcript.txt",
   "sourceUrl": "https://hpa2upin97.feishu.cn/minutes/obcn3l9ehj58492p1w68hw59",
   "minuteToken": "obcn3l9ehj58492p1w68hw59",
   "ignoredDecisions": [
