@@ -387,7 +387,9 @@ async function fetchOcxQuota(allowRefresh, forceRefresh = false) {
     const r = await fetch(OCX_QUOTA_URL, { headers: H, signal: AbortSignal.timeout(8000) });
     if (!r.ok) return null;
     let snap = ocxSnap(await r.json());
-    if (snap && allowRefresh && (forceRefresh || !snap.updatedAt || now() - snap.updatedAt > OCX_STALE_MS)) {
+    // 2026-12-31 修：relay 重启后 /api/codex-auth/quota 可能返回 {"quotas":{}}（磁盘缓存超 6h 被丢弃，
+    // 内存里还没有任何快照）。旧逻辑只有 snap 存在时才会去 POST /accounts/refresh → 永远补不回来。
+    if (allowRefresh && (!snap || forceRefresh || !snap.updatedAt || now() - snap.updatedAt > OCX_STALE_MS)) {
       try {
         await fetch(OCX_REFRESH_URL, { method: "POST", headers: H, signal: AbortSignal.timeout(20000) });
         const r2 = await fetch(OCX_QUOTA_URL, { headers: H, signal: AbortSignal.timeout(8000) });
@@ -671,6 +673,9 @@ async function maybeAutoAnchor(st, snap) {
   log(`auto-anchor: idle confirmed, probing (${cnt + 1}/${AUTO_PROBE_MAX_PER_DAY})...`);
   const ok = await probeWithRetry();
   if (ok) {
+    // 2026-12-31 修：探针刚落地时 reset−obs 仍 ≈ 整窗（09:03:43 锚、09:03:52 观测 → 差 17991s ≥ 18000−10），
+    // 会被 windowIdle 误判成「还空闲」。等 12s 再验，锚定过的窗口差值必然 < 整窗−10。
+    await sleep(12000);
     // 校验探针真的打在当前账号上：探针返回成功但窗口仍空闲 → 请求被路由到别的账号，不能发「已锚定」卡
     const fresh = await fetchOcxQuota(true, true);
     if (fresh && fresh.rl?.primary && windowIdle(fresh)) {
